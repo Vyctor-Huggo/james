@@ -1,3 +1,4 @@
+import pytest
 from pathlib import Path
 
 
@@ -221,3 +222,39 @@ def test_llm_plan_rejects_invalid_structure_and_unknown_params(james):
     assert parse_plan('{"steps":[{"skill":"open_app","params":{"unknown":"x"}}]}', REGISTRY) is None
     assert parse_plan('{"steps":[{"skill":"open_app","params":{"app":["x"]}}]}', REGISTRY) is None
     assert parse_plan('{"steps":[' + ','.join('{"skill":"open_app","params":{}}' for _ in range(9)) + ']}', REGISTRY) is None
+
+
+def test_small_talk_gets_a_local_model_reply_without_running_skills(james, adapter):
+    from james.llm.base import LLMReply
+
+    class Chat:
+        def ask(self, system, user, image=None, ground=False):
+            return LLMReply("Tudo ótimo!")
+
+    james.ctx.llm = Chat()
+    res = run(james, "tudo bem?")
+    assert res[0].ok and "Tudo ótimo!" in res[0].message and not adapter.launched
+    james.ctx.config.set("llm.chat", False)
+    assert not run(james, "tudo bem?")[0].ok
+
+
+@pytest.mark.parametrize("text,skill,params", [
+    ("oi", "open_app", {"target": "Google"}),
+    ("tudo bem?", "system_info", {"what": "time"}),
+    ("bom dia, james!", "system_info", {"what": "date"}),
+])
+def test_model_cannot_invent_actions_for_small_talk(james, adapter, text, skill, params):
+    from james.llm.base import LLMReply
+
+    class Chat:
+        def ask(self, system, user, image=None, ground=False):
+            return LLMReply("Olá!")
+
+    class Inventive:
+        def plan(self, said, ctx):
+            return [Intent(skill, dict(params), raw=said, source="llm")]
+
+    james.ctx.llm, james.planner = Chat(), Inventive()
+    res = run(james, text)
+    assert "Olá!" in res[0].message and len(res) == 1
+    assert not james.awaiting_reply and not adapter.launched and not adapter.opened

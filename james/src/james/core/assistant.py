@@ -2,16 +2,29 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 
 from ..nlu.intent import Intent
 from ..nlu.parser import Parser
-from ..nlu.text import detect_lang, strip_wake_word
+from ..nlu.text import detect_lang, fold, strip_wake_word
 from ..security.policy import PolicyEngine, llm_block_reason, risk_of
 from ..skills.base import REGISTRY, Result, confirm, printable, run_skill
 from .context import Context
 
 log = logging.getLogger("james.assistant")
+
+# cumprimentos e gentilezas: conversa, nunca ação (o modelo tende a inventar uma)
+_GREETING = (r"(?:oi+e?|ola|opa|e\s*ai|bom\s+dia|boa\s+tarde|boa\s+noite|tudo\s+(?:bem|bom|certo)|como\s+vai(?:\s+voce)?|"
+             r"como\s+voce\s+esta|beleza|obrigad[oa]|valeu|hi|hello|hey|good\s+(?:morning|afternoon|evening)|"
+             r"how\s+are\s+you|thanks|thank\s+you)")
+_SMALL_TALK = re.compile(rf"{_GREETING}(?:[\s,.!?]+(?:{_GREETING}|james))*[\s.!?]*")
+
+_CHAT_SYSTEM = (
+    "Você é o James, um assistente de terminal educado e objetivo. Converse em poucas frases, no idioma do usuário. "
+    "Nesta conversa você NÃO executa ações nem consulta a internet: nunca diga que fez, abriu, criou ou pesquisou algo. "
+    "Se o pedido for uma ação, sugira digitar 'ajuda'."
+)
 
 
 class Assistant:
@@ -49,6 +62,9 @@ class Assistant:
         text = strip_wake_word(text).strip()
         self._update_lang(text)
         plan = self.parser.parse(text)
+        # um procedimento ensinado para "bom dia" continua valendo; só a pergunta genérica cede à conversa
+        if _SMALL_TALK.fullmatch(fold(text).strip()) and all(i.skill == "answer" for i in plan or []):
+            return None
         if plan is None and self.planner:
             try:
                 plan = self.planner.plan(text, self.ctx)
@@ -73,6 +89,9 @@ class Assistant:
             return self._continue(text)
         plan = self.plan(text)
         if plan is None:
+            reply = self._chat(text)
+            if reply is not None:
+                return [reply]
             # não registrar o texto: pode conter dados pessoais; só o tamanho ajuda a diagnosticar
             self.ctx.log.info("intent.unknown", extra={"data": {"chars": len(text)}})
             return [Result.error(self.ctx.t("Não entendi. Diga 'ajuda' para ver o que sei fazer.",
@@ -124,6 +143,21 @@ class Assistant:
         return res
 
     # ---- internos ----
+    def _chat(self, text: str) -> Result | None:
+        """Conversa com o modelo local quando nada foi reconhecido. Só gera texto: nenhuma skill é chamada."""
+        if self.ctx.llm is None or not self.ctx.config.get("llm.chat", True):
+            return None
+        try:
+            reply = self.ctx.llm.ask(_CHAT_SYSTEM, text).text.strip()
+        except Exception as e:
+            self.ctx.log.warning("chat.failed", extra={"data": {"error": type(e).__name__}})
+            return None
+        if not reply:
+            return None
+        note = self.ctx.t("(só conversa; nenhuma ação executada)", "(chat only; no action was taken)")
+        shown = "\n".join(printable(line) for line in reply.splitlines())
+        return Result.success(f"{shown}\n{note}", speak=reply)
+
     def _update_lang(self, text: str) -> None:
         setting = self.ctx.config.get("language", "auto")
         self.ctx.lang = setting if setting in ("pt", "en") else detect_lang(text, self.ctx.lang)

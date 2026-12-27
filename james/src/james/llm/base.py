@@ -85,7 +85,8 @@ def build_system_prompt(registry: Mapping, state: dict) -> str:
         "Você é o planejador do assistente James. Converta o pedido do usuário em passos usando SOMENTE "
         "estas skills:\n" + "\n".join(lines) + context +
         '\n\nResponda APENAS com JSON: {"steps":[{"skill":"nome","params":{"param":"valor"}}]}. '
-        'Se nenhuma skill servir, responda {"steps":[]}. Não invente skills nem parâmetros.'
+        'Se nenhuma skill servir, responda {"steps":[]}. '
+        'Cumprimentos, agradecimentos e conversa (ex.: "oi", "tudo bem?") não são pedidos de ação: responda {"steps":[]}. Não invente skills nem parâmetros.'
     )
 
 

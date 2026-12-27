@@ -22,6 +22,7 @@ DEFAULTS: dict[str, Any] = {
         "model": "llama3.1",
         "embed_model": "nomic-embed-text",
         "plan_retries": 1,
+        "chat": True,  # conversar quando nenhum comando for reconhecido
     },
     "answer": {"mode": "auto", "sources": 4, "provider": "duckduckgo", "searxng_url": ""},  # pesquisa explícita: auto | ask (lista fontes) | browser
     "memory": {"embedder": "hash"},  # hash (local) | ollama (embeddings locais)
