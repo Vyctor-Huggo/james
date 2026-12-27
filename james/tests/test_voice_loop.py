@@ -131,3 +131,40 @@ def test_bench_skips_models_that_fail_to_download():
     msg = explain_download_error(RuntimeError("429 Too Many Requests for url"), "base")
     assert "HF_TOKEN" in msg and "429" in msg and "alguns minutos" in msg
     assert "conexão" in explain_download_error(RuntimeError("Connection error"), "base")
+
+
+def test_wake_word_interrupts_speech_and_takes_the_new_question(james, adapter):
+    class Wake:
+        calls = 0
+
+        def process_float(self, x):
+            self.calls += 1
+            return self.calls in (1, 2)  # chama o James e depois o interrompe
+
+        def reset(self): pass
+
+    class LongTTS(FakeTTS):
+        speaking, stops = False, 0
+
+        def speak(self, text, lang="pt"):
+            super().speak(text, lang)
+            self.speaking = True
+
+        def stop(self):
+            self.speaking, self.stops = False, self.stops + 1
+
+        def wait(self):
+            self.speaking = False
+
+    class Short:
+        def __init__(self): self.n = 0
+        def feed(self, block):
+            from james.voice.vad import Endpoint
+
+            return Endpoint(block, "speech")
+
+    rng = np.random.default_rng(3)
+    tts, stt = LongTTS(), FakeSTT("que horas sao", "abra o firefox")
+    VoiceLoop(james, ArraySource(quiet(SR, rng)), Wake(), stt, tts, beep_enabled=False, log=lambda *_: None,
+              endpointer_factory=Short).run(max_turns=1)
+    assert tts.stops == 1 and stt.calls == 2 and adapter.launched

@@ -33,6 +33,15 @@ _SEP = re.compile(
 )
 
 
+# "... para colocar nesse arquivo" não faz parte da pesquisa: é um segundo passo (salvar o resultado)
+_SAVE_TAIL = re.compile(
+    r"[\s,]+(?:(?:e|and|depois|entao)\s+|para\s+(?:eu\s+|voce\s+)?|pra\s+)"
+    r"(?:coloc|coloqu|salv|escrev|anot|guard)\w*(?:\s+(?:isso|o\s+resultado|a\s+resposta|o\s+texto))?"
+    r"\s+(?:nesse|neste|no|dentro\s+(?:desse|deste|do))\s+(?:mesmo\s+)?arquivo[\s.!?]*$"
+)
+SAVE_STEP = "salve o resultado no arquivo"
+
+
 def split_steps(text: str) -> list[str]:
     folded = fold(text)
     parts, last = [], 0
@@ -60,6 +69,12 @@ class Parser:
         whole = self._unit(text, use_procedures, _depth, rules=False)
         if whole:
             return whole
+        tail = _SAVE_TAIL.search(fold(text))
+        if tail and tail.start():
+            head = self.parse(text[:tail.start()], use_procedures, _depth)
+            save = self._unit(SAVE_STEP, False, _depth, rules=True)
+            if head and save:
+                return head + save
         parts = split_steps(text)
         if len(parts) > 1:
             out: list[Intent] = []

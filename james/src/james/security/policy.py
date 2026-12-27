@@ -20,7 +20,7 @@ RISK = {
     "write_from_memory": 0, "list_reminders": 0, "agenda_query": 0, "next_event": 0, "list_procedures": 0,
     "screen_read": 0, "screen_ask": 0, "simulate_shell": 0, "help": 0,
     "open_app": 1, "open_with": 1, "open_path": 1, "media_control": 1, "play_music": 1, "search_web": 1,
-    "create_folder": 2, "create_file": 2, "move_item": 2, "copy_selection": 2, "copy_text": 2, "screen_copy": 2,
+    "create_folder": 2, "create_file": 2, "save_answer": 2, "move_item": 2, "copy_selection": 2, "copy_text": 2, "screen_copy": 2,
     "remember": 2, "set_timer": 2, "set_reminder": 2, "add_event": 2, "teach_inline": 2, "teach_start": 2,
     "forget": 3, "forget_procedure": 3, "cancel_reminder": 3, "cancel_event": 3, "run_shell": 3,
 }

@@ -186,3 +186,26 @@ def open_path(ctx, name, app=None):
         return launch_with(ctx, app, path)
     ctx.adapter.open_target(str(path))
     return Result.success(ctx.t(f"Abrindo {path}", f"Opening {path}"), path=str(path))
+
+
+@skill(
+    "save_answer",
+    description="Grava a última resposta ou pesquisa no arquivo recém-criado",
+    category="arquivos",
+    priority=96,
+    llm=False,
+    patterns=[r"(?:coloque|colocar|salve|salvar|escreva|escrever|anote|anotar|guarde|guardar)\s+"
+              r"(?:(?:isso|o\s+resultado|a\s+resposta|o\s+texto)\s+)?(?:nesse|neste|no|dentro\s+(?:desse|deste|do))\s+"
+              r"(?:mesmo\s+)?arquivo"],
+    examples=["salve isso no arquivo"],
+)
+def save_answer(ctx):
+    text = ctx.state.get("last_answer")
+    if not text:
+        return Result.error(ctx.t("Ainda não tenho um resultado para salvar.", "I have no result to save yet."))
+    last = ctx.state.get("last_created")
+    if not last or not Path(last).is_file():
+        return Result.error(ctx.t("Em qual arquivo? Crie um primeiro.", "Which file? Create one first."))
+    with Path(last).open("a", encoding="utf-8") as out:
+        out.write(text + "\n")
+    return Result.success(ctx.t(f"Salvei o resultado em {last}", f"Saved the result to {last}"), path=last)

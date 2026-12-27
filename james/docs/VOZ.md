@@ -61,8 +61,8 @@ Confirmações ("executar comando? sim/não") e o modo de ensino continuam sem p
 Se o James não entender um comando, o áudio vai para `~/.local/share/james/voice/cmd/` para você revisar.
 
 ## Limites conhecidos
-- Meio-duplex: enquanto fala, o James não escuta (evita ouvir o próprio eco na webcam). Barge-in fica para depois
-  (exige cancelamento de eco ou fone).
+- Enquanto fala, o James só escuta a wake word: diga "Hey James" para interromper (`voice.barge_in`). Não há
+  cancelamento de eco, então com caixas de som altas pode ser preciso falar mais perto do microfone ou usar fone.
 - O modelo de wake word aprende a SUA voz porque treina com ela; não há verificação de locutor (V3 dispensada).
 - Não consegui testar aqui microfone real, Piper e Whisper (o ambiente de desenvolvimento não tem áudio nem acesso
   aos modelos). Foram testados com áudio sintético: front-end, VAD, treino de ponta a ponta e o loop com fontes falsas.

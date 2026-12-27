@@ -33,6 +33,9 @@ DEFAULTS: dict[str, Any] = {
     "voice": {
         "device": "",  # microfone (vazio = padrão do sistema)
         "beep": True,
+        "barge_in": True,  # "Hey James" interrompe a fala
+        "end_silence_ms": 1500,  # pausa que encerra a sua frase
+        "max_command_s": 30,
         "stt": {"model": "small", "language": "pt", "compute_type": "int8", "cpu_threads": 0, "beam_size": 1,
                 "chunk_length": 0},
         "tts": {"engine": "auto"},  # auto | piper | espeak
@@ -109,6 +112,9 @@ TEMPLATE = """# Configuração do James. Tudo é opcional: apague o '#' da linha
 # ---------------------------------------------------------------- voz
 # [voice]
 # device = ""                  # nome do microfone (veja: james-voice devices)
+# barge_in = true              # dizer "Hey James" durante a resposta interrompe a fala
+# end_silence_ms = 1500        # quanto de pausa encerra a sua frase (aumente se ele cortar você)
+# max_command_s = 30           # duração máxima de uma fala
 # [voice.stt]
 # model = "small"              # tiny | base | small  (base é ~3x mais rápido; meça com: james-voice bench-stt)
 # language = "pt"              # pt | en | auto

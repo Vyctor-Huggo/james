@@ -59,6 +59,7 @@ def read_source(ctx, query: str, src: Source) -> Result:
             except Exception as e:
                 ctx.log.warning("llm falhou ao resumir página: %s", type(e).__name__)
     text = _clip(text)
+    ctx.state["last_answer"] = f"{text}\n{ctx.t('Fonte', 'Source')}: {src.name} — {src.url}"
     return Result.success(f"{text}\n{ctx.t('Fonte', 'Source')}: {src.name} — {src.url}", speak=_clip(text, 400), source=src.url)
 
 
@@ -115,6 +116,7 @@ def _no_sources(ctx, query: str, issues: list[tuple[str, str]]) -> Result:
 def answer_query(ctx, query: str, *, research: bool = False) -> Result:
     """Responde com conhecimento disponível; só acessa a web quando research=True."""
     ctx.state["last_question"] = query
+    ctx.state.pop("last_answer", None)  # uma pesquisa que falha não deixa o texto anterior para salvar
 
     if not research:
         if ctx.llm is None:
@@ -126,6 +128,7 @@ def answer_query(ctx, query: str, *, research: bool = False) -> Result:
             reply = ctx.llm.ask(_SYSTEM, query, ground=False)
             note = ctx.t("\n(Resposta do modelo local, sem fonte; pode conter erros. Para verificar, peça: 'pesquise ...'.)",
                          "\n(Answer from the local model, no source; it may contain errors. To verify, ask: 'search for ...'.)")
+            ctx.state["last_answer"] = reply.text + note
             return Result.success(reply.text + note, speak=_clip(reply.text, 400))
         except Exception as e:
             ctx.log.warning("llm falhou ao responder sem pesquisa: %s", type(e).__name__)

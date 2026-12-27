@@ -258,3 +258,28 @@ def test_model_cannot_invent_actions_for_small_talk(james, adapter, text, skill,
     res = run(james, text)
     assert "Olá!" in res[0].message and len(res) == 1
     assert not james.awaiting_reply and not adapter.launched and not adapter.opened
+
+
+def test_search_result_is_saved_into_the_new_file(james, monkeypatch):
+    from pathlib import Path
+
+    from james.skills import answer
+    from james.web.sources import Source
+
+    asked = []
+
+    def fake_gather(query, *a, **k):
+        asked.append(query)
+        return [Source("Wikipedia", "t", "https://example.org/lula", "", text="Luiz Inácio Lula da Silva é um político.")], []
+
+    monkeypatch.setattr(answer, "gather", fake_gather)
+    res = run(james, "crie um arquivo chamado Lula e pesquise quem foi o Luiz Inácio Lula da Silva "
+                     "para colocar nesse arquivo.")
+    assert all(r.ok for r in res) and len(res) == 3
+    assert "arquivo" not in asked[0]
+    assert "político" in Path(james.ctx.state["last_created"]).read_text(encoding="utf-8")
+
+
+def test_saving_without_a_result_is_refused(james):
+    run(james, "crie um arquivo chamado vazio")
+    assert not run(james, "salve isso no arquivo")[0].ok

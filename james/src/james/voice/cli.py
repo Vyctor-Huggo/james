@@ -283,6 +283,7 @@ def cmd_say(args, cfg) -> int:
 def cmd_run(args, cfg) -> int:
     from ..bootstrap import build_assistant
     from .loop import VoiceLoop
+    from .vad import Endpointer
     from .tts import make_tts
 
     wake = _load_wake(args, cfg)
@@ -295,7 +296,9 @@ def cmd_run(args, cfg) -> int:
         print("(sem TTS: seguindo só com texto; veja james-voice doctor)")
     try:
         VoiceLoop(assistant, _source(args, cfg), wake, stt, tts, dataset=VoiceDataset(),
-                  beep_enabled=cfg.get("voice.beep", True)).run()
+                  beep_enabled=cfg.get("voice.beep", True), barge_in=cfg.get("voice.barge_in", True),
+                  endpointer_factory=lambda: Endpointer(end_silence_ms=int(cfg.get("voice.end_silence_ms", 1500)),
+                                                        max_s=float(cfg.get("voice.max_command_s", 30)))).run()
     except (AudioError, KeyboardInterrupt) as e:
         print(f"\n{e}" if isinstance(e, AudioError) else "\nAté logo!")
     return 0
