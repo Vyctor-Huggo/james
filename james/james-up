@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Inicializador do James: usa a .venv deste projeto (criando-a na 1ª vez) e roda o orquestrador (python -m james.launcher).
+# Uso: ./james-up [--status | --down | --voice | --yes | --keep | --strict] [-- argumentos do james]
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PY="$ROOT/.venv/bin/python"
+if [ ! -x "$PY" ]; then
+  echo "▸ .venv não encontrada: criando em $ROOT/.venv (só nesta vez)..."
+  python3 -m venv "$ROOT/.venv"
+  "$ROOT/.venv/bin/python" -m pip install -q --upgrade pip
+fi
+if ! "$PY" -c "import james" 2>/dev/null; then
+  echo "▸ instalando o James na .venv (só nesta vez)..."
+  "$PY" -m pip install -q -e "$ROOT"
+fi
+exec "$PY" -m james.launcher "$@"

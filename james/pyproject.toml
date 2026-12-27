@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "james-assistant"
+version = "0.1.0"
+description = "James: assistente virtual de terminal, construído do zero"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+voice = ["numpy"]                      # captura, VAD, wake word (treino e uso, só CPU)
+stt = ["numpy", "faster-whisper"]      # reconhecimento de fala (CPU, int8)
+tts = ["piper-tts"]                    # voz neural (CPU); baixe as vozes com: james-voice setup-tts
+win = ["numpy", "sounddevice", "tzdata", "faster-whisper", "piper-tts"]   # Windows: tudo de voz de uma vez
+dev = ["pytest", "numpy"]
+
+[project.scripts]
+james = "james.cli:main"
+james-voice = "james.voice.cli:main"
+james-setup = "james.setup_cli:main"
+james-up = "james.launcher:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+markers = ["slow: testes mais demorados (treino de wake word com voz sintética)"]
