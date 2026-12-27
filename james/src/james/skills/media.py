@@ -15,6 +15,7 @@ _THING = r"(?:\s+(?:a\s+)?(?:musica|music|song|track|midia|media))?"
     category="mídia",
     params={"action": "pause | play | next | previous"},
     priority=60,
+    choices={"action": ("pause", "play", "next", "previous")},
     patterns=[
         (rf"(?:pause|pausar|pausa|pare){_THING}", {"action": "pause"}),
         (rf"(?:continue|continuar|retome|resume|play|toque|toca){_THING}", {"action": "play"}),
@@ -81,7 +82,7 @@ def play_music(ctx, query, site=None, conn=None):
             name = ctx.spotify.play_best(query, launch=launch)
             return Result.success(ctx.t(f"Tocando {name} no Spotify.", f"Playing {name} on Spotify."), autoplay=True)
         except SpotifyError as e:  # sem Premium, sem dispositivo...: avisa e cai na busca
-            ctx.log.warning("spotify api: %s", e)
+            ctx.log.warning("spotify api: %s", type(e).__name__)
             ctx.state["spotify_note"] = str(e)
     note = ctx.state.pop("spotify_note", None)
     if any(s >= 85 for s, _ in ctx.adapter.find_apps("spotify")):

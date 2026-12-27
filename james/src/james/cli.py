@@ -127,6 +127,18 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         results = assistant.handle(text)
         _print(results, color, tts, assistant.ctx.lang)
+        while assistant.awaiting_reply and sys.stdin.isatty():  # confirmações também no comando único
+            try:
+                answer = input(_c("36", "> ", color)).strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                answer = ""
+            if not answer:  # sair sempre é possível, inclusive do modo de ensino
+                assistant.cancel_pending()
+                print("Cancelado.")
+                break
+            results = assistant.handle(answer)
+            _print(results, color, tts, assistant.ctx.lang)
         return 0 if all(r.ok for r in results) else 1
 
     hist = state_dir() / "history"
@@ -154,7 +166,9 @@ def main(argv: list[str] | None = None) -> int:
         _print(assistant.handle(line), color, tts, assistant.ctx.lang)
     if readline:
         try:
+            readline.set_history_length(1000)
             readline.write_history_file(hist)
+            hist.chmod(0o600)
         except OSError:
             pass
     return 0

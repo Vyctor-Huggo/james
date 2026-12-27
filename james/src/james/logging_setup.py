@@ -3,9 +3,22 @@ from __future__ import annotations
 
 import json
 import logging
+import traceback
 from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+
+
+def safe_traceback(exc: BaseException | None) -> str:
+    """Tipos e posições do erro, sem mensagens nem linhas de código (podem conter dados do usuário)."""
+    parts, seen = [], set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        frames = " < ".join(f"{Path(f.filename).name}:{f.lineno}:{f.name}"
+                            for f in reversed(traceback.extract_tb(exc.__traceback__)[-6:]))
+        parts.append(f"{type(exc).__name__} @ {frames}")
+        exc = exc.__cause__ or exc.__context__
+    return " | ".join(parts)
 
 
 class JsonFormatter(logging.Formatter):
@@ -18,7 +31,7 @@ class JsonFormatter(logging.Formatter):
         }
         payload.update(getattr(record, "data", {}) or {})
         if record.exc_info:
-            payload["exc"] = self.formatException(record.exc_info)
+            payload["exc"] = safe_traceback(record.exc_info[1])
         return json.dumps(payload, ensure_ascii=False, default=str)
 
 

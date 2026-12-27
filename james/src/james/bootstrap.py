@@ -25,6 +25,10 @@ def build_assistant(config: Config | None = None, db_path=None, adapter=None, us
     if user_skills:
         load_user_skills(config_dir() / "skills")
     memory = MemoryStore(db_path or data_dir() / "memory.db")
+    try:
+        memory.purge_history(int(cfg.get("privacy.history_days", 90)))
+    except (TypeError, ValueError):
+        memory.purge_history(90)
     llm = llm if llm is not None else build_llm(cfg)
     if spotify is None:
         from .spotify import SpotifyClient
@@ -42,6 +46,6 @@ def build_assistant(config: Config | None = None, db_path=None, adapter=None, us
     ctx.semantic = SemanticMemory(memory, build_embedder(cfg, llm))
     parser = Parser(REGISTRY, procedures=memory.get_procedure)
     ctx.parser = parser
-    assistant = Assistant(ctx, parser, Planner(llm, REGISTRY) if llm is not None else None)
+    assistant = Assistant(ctx, parser, Planner(llm, REGISTRY, int(cfg.get("llm.plan_retries", 1))) if llm is not None else None)
     assistant.scheduler = Scheduler(ctx)
     return assistant

@@ -79,7 +79,7 @@ def _ask(ctx, question: str) -> Result:
     try:
         ocr_text = " ".join(ctx.adapter.ocr(path, ctx.config.get("screen.ocr_langs", "por+eng")).split())
     except Exception as e:  # sem tesseract ainda dá para usar a imagem com um LLM multimodal
-        ctx.log.warning("ocr indisponível: %s", e)
+        ctx.log.warning("ocr indisponível: %s", type(e).__name__)
     if ctx.llm is None:
         if not ocr_text:
             return Result.error(ctx.t("Para entender a tela preciso do tesseract (OCR) ou de um LLM local com visão (Ollama).",

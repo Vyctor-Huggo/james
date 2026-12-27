@@ -1,0 +1,21 @@
+Metadata-Version: 2.4
+Name: james-assistant
+Version: 0.1.0
+Summary: James: assistente virtual de terminal, construído do zero
+Requires-Python: >=3.11
+Provides-Extra: voice
+Requires-Dist: numpy; extra == "voice"
+Provides-Extra: stt
+Requires-Dist: numpy; extra == "stt"
+Requires-Dist: faster-whisper; extra == "stt"
+Provides-Extra: tts
+Requires-Dist: piper-tts; extra == "tts"
+Provides-Extra: win
+Requires-Dist: numpy; extra == "win"
+Requires-Dist: sounddevice; extra == "win"
+Requires-Dist: tzdata; extra == "win"
+Requires-Dist: faster-whisper; extra == "win"
+Requires-Dist: piper-tts; extra == "win"
+Provides-Extra: dev
+Requires-Dist: pytest; extra == "dev"
+Requires-Dist: numpy; extra == "dev"

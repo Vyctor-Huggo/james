@@ -1,0 +1,5 @@
+[console_scripts]
+james = james.cli:main
+james-setup = james.setup_cli:main
+james-up = james.launcher:main
+james-voice = james.voice.cli:main

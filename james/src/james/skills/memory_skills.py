@@ -29,6 +29,9 @@ def remember(ctx, fact):
         from .reminders import set_reminder
 
         if split_what_when(re.sub(r"^(?:de|para|to)\s+", "", fact, flags=re.I), datetime.now()):
+            if "set_reminder" in (ctx.config.get("security.blocked_skills") or []):
+                return Result.error(ctx.t("Essa ação está bloqueada pela política de segurança.",
+                                          "This action is blocked by the security policy."))
             return set_reminder(ctx, re.sub(r"^(?:de|para|to)\s+", "", fact, flags=re.I))
     ctx.semantic.add(fact)
     return Result.success(ctx.t(f"Anotado: {fact}", f"Noted: {fact}"))
@@ -98,7 +101,7 @@ def ask_personal(ctx, query):
             reply = ctx.llm.ask(_MEM_SYSTEM, "Memórias:\n" + "\n".join(f"- {f}" for f in facts) + f"\n\nPergunta: {query}")
             return Result.success(reply.text, facts=facts)
         except Exception as e:
-            ctx.log.warning("llm falhou em ask_personal: %s", e)
+            ctx.log.warning("llm falhou em ask_personal: %s", type(e).__name__)
     return Result.success(ctx.t("Pelo que você me contou:\n", "From what you told me:\n") + "\n".join(f"• {f}" for f in facts[:3]), facts=facts)
 
 

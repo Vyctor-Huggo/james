@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import inspect
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping
 
@@ -42,6 +43,8 @@ class Skill:
     atomic: bool  # casa a frase inteira, sem dividir em passos
     llm: bool  # exposta ao planejador LLM?
     examples: list[str]
+    risk: int | None = None  # None: tabela do Policy Engine
+    choices: dict[str, tuple[str, ...]] = field(default_factory=dict)  # valores aceitos vindos do LLM
 
 
 REGISTRY: dict[str, Skill] = {}
@@ -58,6 +61,8 @@ def skill(
     atomic: bool = False,
     llm: bool = True,
     examples: tuple[str, ...] | list[str] = (),
+    risk: int | None = None,
+    choices: dict[str, tuple[str, ...]] | None = None,
 ):
     """Decorador que registra uma skill. Padrões são regex sobre texto normalizado (sem acento, minúsculo).
 
@@ -70,7 +75,8 @@ def skill(
             rx, static = (p, {}) if isinstance(p, str) else p
             compiled.append((re.compile(rx, re.I), dict(static)))
         REGISTRY[name] = Skill(name, fn, description, category, params or {}, compiled,
-                               priority, atomic, llm, list(examples))
+                               priority, atomic, llm, list(examples),
+                               risk, choices or {})
         return fn
 
     return decorator
@@ -105,15 +111,27 @@ def validate_registry(registry: Mapping[str, Skill] | None = None) -> list[str]:
     return problems
 
 
+def printable(text: str) -> str:
+    """Mostra caracteres de controle escapados: texto do modelo não pode redesenhar o terminal."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+
+
+STRONG_YES = {"confirmo", "i confirm"}
 YES = {"sim", "s", "yes", "y", "pode", "confirmo", "claro", "ok", "uhum"}
 
 
-def confirm(ctx: Any, prompt: str, action: Callable[[], Result]) -> Result:
-    """Pede confirmação antes de executar algo sensível."""
+def confirm(ctx: Any, prompt: str, action: Callable[[], Result], *, strong: bool = False) -> Result:
+    """Pede confirmação antes de executar algo sensível. A autorização expira (security.confirm_ttl)."""
+    asked = time.monotonic()
 
     def handler(answer: str) -> Result:
-        if fold(answer).strip(" .!") in YES:
-            return action()
-        return Result.error(ctx.t("Cancelado.", "Cancelled."))
+        if fold(answer).strip(" .!") not in (STRONG_YES if strong else YES):
+            return Result.error(ctx.t("Cancelado.", "Cancelled."))
+        ttl = float(ctx.config.get("security.confirm_ttl", 120) or 0)
+        if ttl > 0 and time.monotonic() - asked > ttl:
+            return Result.error(ctx.t("A autorização expirou; peça de novo.", "The authorization expired; ask again."))
+        return action()
 
-    return Result.ask(f"{prompt} {ctx.t('(sim/não)', '(yes/no)')}", handler)
+    hint = ctx.t("(digite 'confirmo' para autorizar)", "(type 'i confirm' to authorize)") if strong \
+        else ctx.t("(sim/não)", "(yes/no)")
+    return Result.ask(f"{prompt} {hint}", handler)

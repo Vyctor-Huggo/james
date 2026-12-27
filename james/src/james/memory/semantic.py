@@ -89,7 +89,7 @@ class SemanticMemory:
         try:
             return self.embedder.embed(texts)
         except Exception as e:  # servidor de embeddings fora do ar: cai para o local
-            log.warning("embedder %s falhou (%s); usando hash local", self.embedder.name, e)
+            log.warning("embedder %s falhou (%s); usando hash local", self.embedder.name, type(e).__name__)
             self.embedder = self._fallback
             return self.embedder.embed(texts)
 

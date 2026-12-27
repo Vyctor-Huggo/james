@@ -100,5 +100,8 @@ def open_app(ctx, target):
 def open_with(ctx, app):
     last = ctx.state.get("last_created")
     if not last:  # sem item de contexto, "abra no X" vira "abra o X"
+        if "open_app" in (ctx.config.get("security.blocked_skills") or []):
+            return Result.error(ctx.t("Essa ação está bloqueada pela política de segurança.",
+                                      "This action is blocked by the security policy."))
         return open_app(ctx, app)
     return launch_with(ctx, app, Path(last))

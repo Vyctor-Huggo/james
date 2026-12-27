@@ -41,6 +41,7 @@ def set_timer(ctx, when):
     description="Cria lembretes e alarmes ('me lembre amanhã às 9 de ligar para o João')",
     category="tempo",
     params={"rest": "o quê e quando", "kind": "reminder | alarm"},
+    choices={"kind": ("reminder", "alarm")},
     priority=86,
     atomic=True,
     patterns=[
@@ -98,6 +99,8 @@ def list_reminders(ctx):
     description="Cancela timers, alarmes ou lembretes",
     category="tempo",
     params={"kind": "timer | lembrete | alarme", "match": "texto do lembrete (opcional)"},
+    choices={"kind": ("timer", "timers", "lembrete", "lembretes", "alarme", "alarmes", "reminder", "reminders",
+                      "alarm", "alarms")},
     priority=80,
     patterns=[r"(?:cancele|cancelar|apague|apaga|remova|delete|cancel|stop)\s+(?:o\s+|os\s+|a\s+|as\s+|my\s+|the\s+|all\s+)?"
               r"(?P<kind>timers?|lembretes?|alarmes?|reminders?|alarms?)(?:\s+(?:de|sobre|about|of|for)\s+(?P<match>.+))?"],

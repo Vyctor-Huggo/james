@@ -12,13 +12,16 @@ DEFAULTS: dict[str, Any] = {
     "language": "auto",  # auto | pt | en
     "paths": {"workspace": ""},  # onde criar arquivos/pastas; vazio = pasta Documentos
     "aliases": {},  # {"vscode": "visual studio code"}
-    "shell": {"safe": ["ls", "pwd", "date", "uptime", "whoami"], "timeout": 30},
+    "shell": {"safe": ["ls", "pwd", "date", "uptime", "whoami"], "timeout": 30, "cwd": "", "env_pass": []},
+    "security": {"llm_confirm_from": 1, "confirm_ttl": 120, "grant_ttl": 0, "blocked_skills": []},
+    "privacy": {"history_days": 90},
     "llm": {
         "enabled": False,
         "backend": "ollama",  # único backend disponível: Ollama local
         "host": "http://localhost:11434",
         "model": "llama3.1",
         "embed_model": "nomic-embed-text",
+        "plan_retries": 1,
     },
     "answer": {"mode": "auto", "sources": 4, "provider": "duckduckgo", "searxng_url": ""},  # pesquisa explícita: auto | ask (lista fontes) | browser
     "memory": {"embedder": "hash"},  # hash (local) | ollama (embeddings locais)
@@ -89,6 +92,18 @@ TEMPLATE = """# Configuração do James. Tudo é opcional: apague o '#' da linha
 # [shell]
 # safe = ["ls", "pwd", "date"] # nomes simples que rodam sem confirmação, só se resolverem para um executável de sistema
 # trusted_dirs = ["/bin", "/usr/bin", "/sbin", "/usr/sbin"]  # onde ficam os executáveis confiáveis (Nix/Homebrew: ajuste)
+
+# cwd = "~/Documentos"         # pasta onde os comandos rodam (vazio = a pasta atual do James)
+# env_pass = ["MINHA_VAR"]     # variáveis extras repassadas aos comandos (o restante é filtrado)
+
+# ---------------------------------------------------------------- segurança e privacidade
+# [security]
+# llm_confirm_from = 1         # ações do LLM com este risco ou maior pedem confirmação (1 a 3)
+# confirm_ttl = 120            # segundos até uma confirmação pendente expirar
+# grant_ttl = 0                # segundos em que uma autorização de risco <= 2 vale de novo (0 = nunca)
+# blocked_skills = []          # ex.: ["run_shell"]
+# [privacy]
+# history_days = 90            # retenção do histórico de execuções (0 = sem limite)
 
 # ---------------------------------------------------------------- voz
 # [voice]

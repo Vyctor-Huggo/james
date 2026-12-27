@@ -126,6 +126,58 @@ def cmd_calendar(args, cfg) -> int:
     return 0
 
 
+def _delete_voice_commands(root: Path) -> int:
+    """Áudios e transcrições dos comandos não entendidos (o treino da wake word fica)."""
+    files = list((root / "cmd").glob("*.wav"))
+    for f in files:
+        f.unlink(missing_ok=True)
+    index = root / "index.jsonl"
+    if index.is_file():
+        kept = [line for line in index.read_text(encoding="utf-8").splitlines(True) if '"kind": "cmd"' not in line]
+        index.write_text("".join(kept), encoding="utf-8")
+    return len(files)
+
+
+def cmd_data(args, cfg) -> int:
+    """Exporta ou apaga os dados pessoais guardados pelo James."""
+    import json
+
+    from .memory.store import MemoryStore
+    from .paths import data_dir, state_dir
+
+    store = MemoryStore(data_dir() / "memory.db")
+    if args.action == "export":
+        if not args.target:
+            print("Informe o arquivo: james-setup data export dados.json")
+            return 1
+        out = Path(args.target).expanduser()
+        fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600) if not out.exists() else None
+        if fd is None:
+            print(f"✗ {out} já existe; escolha outro nome.")
+            return 1
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(store.export_data(), f, ensure_ascii=False, indent=2)
+        print(f"Dados exportados para {out}.")
+        return 0
+    targets = [*store.TABLES, "voice-commands", "all"]
+    if args.target not in targets:
+        print("Escolha o que apagar: " + " | ".join(targets))
+        return 1
+    if not args.yes:
+        print(f"Isso apaga '{args.target}' em definitivo. Repita com --yes para confirmar.")
+        return 1
+    n = 0 if args.target == "voice-commands" else store.delete_data(args.target)
+    if args.target in ("voice-commands", "all"):
+        n += _delete_voice_commands(data_dir() / "voice")
+    if args.target in ("history", "all"):  # o histórico do terminal guarda as frases digitadas
+        (state_dir() / "history").unlink(missing_ok=True)
+    if args.target == "all":
+        for log_file in state_dir().glob("james.log*"):
+            log_file.unlink(missing_ok=True)
+    print(f"{n} registro(s) apagado(s).")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="james-setup", description="Configuração guiada do James")
     ap.add_argument("--config")
@@ -148,6 +200,11 @@ def main(argv: list[str] | None = None) -> int:
     cal.add_argument("action", choices=["sync", "import", "export"])
     cal.add_argument("file", nargs="?")
     cal.set_defaults(fn=cmd_calendar)
+    data = sub.add_parser("data", help="exporta ou apaga os seus dados")
+    data.add_argument("action", choices=["export", "delete"])
+    data.add_argument("target", nargs="?", help="arquivo (export) ou history|facts|procedures|reminders|events|voice-commands|all (delete)")
+    data.add_argument("--yes", action="store_true", help="confirma a exclusão")
+    data.set_defaults(fn=cmd_data)
     args = ap.parse_args(argv)
     return args.fn(args, Config.load(args.config))
 

@@ -147,3 +147,18 @@ Linux; `copie esse texto` simula Ctrl+C.
 | LLM Ollama | Não |
 | Spotify | Sim: o que você quer ouvir, ao Spotify |
 | Agenda por URL iCal | Sim: baixa o seu calendário do Google |
+
+## 10. Segurança e privacidade
+- **Ações do modelo (LLM)** com risco 1 ou maior pedem confirmação; consultas não. Comandos propostos pelo modelo sempre
+  pedem, e os privilegiados ou destrutivos são recusados. Ajustes em `[security]` no `config.toml`.
+- **Seus comandos privilegiados** (`sudo`, `chmod`, `rm -r`...) exigem digitar `confirmo`. A detecção olha nomes na linha:
+  é uma proteção contra descuido, não uma sandbox.
+- **Shell:** `shell.cwd` define a pasta; só variáveis básicas são repassadas (acrescente outras em `shell.env_pass`).
+  `simule o comando ...` mostra o que seria feito sem executar.
+- **Histórico:** o banco guarda só data, skill e sucesso, por `privacy.history_days` (90). Frases gravadas por versões
+  anteriores continuam lá até vencer: apague com `james-setup data delete history --yes`.
+- **O que ainda guarda frases:** o histórico do terminal (seta para cima, até 1000 linhas) e, no modo voz, o áudio e a
+  transcrição do que não foi entendido.
+- **Exportar e apagar:** `james-setup data export dados.json` (só o banco) e
+  `james-setup data delete history|facts|procedures|reminders|events|voice-commands|all --yes`. O `all` apaga o banco,
+  o histórico do terminal, os logs e os comandos de voz; não apaga a configuração, o token do Spotify nem as gravações de treino.

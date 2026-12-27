@@ -2,14 +2,13 @@
 from __future__ import annotations
 
 import logging
-import re
 import time
 
 from ..nlu.intent import Intent
 from ..nlu.parser import Parser
-from ..nlu.patterns import V_SEARCH
-from ..nlu.text import detect_lang, fold, strip_wake_word
-from ..skills.base import REGISTRY, Result, run_skill
+from ..nlu.text import detect_lang, strip_wake_word
+from ..security.policy import PolicyEngine, llm_block_reason, risk_of
+from ..skills.base import REGISTRY, Result, confirm, printable, run_skill
 from .context import Context
 
 log = logging.getLogger("james.assistant")
@@ -18,6 +17,7 @@ log = logging.getLogger("james.assistant")
 class Assistant:
     def __init__(self, ctx: Context, parser: Parser, planner=None):
         self.ctx, self.parser, self.planner = ctx, parser, planner
+        self.policy = PolicyEngine(ctx.config)
         self._followup = None
         self._queue: list[Intent] = []
         self.scheduler = None  # definido pelo bootstrap
@@ -40,6 +40,10 @@ class Assistant:
         """True quando o James espera sua próxima frase (confirmação, ensino...)."""
         return self._followup is not None
 
+    def cancel_pending(self) -> None:
+        """Abandona a pergunta em aberto e o resto do plano (Ctrl+C, resposta vazia)."""
+        self._followup, self._queue = None, []
+
     # ---- planejamento (sem executar nada) ----
     def plan(self, text: str) -> list[Intent] | None:
         text = strip_wake_word(text).strip()
@@ -50,11 +54,13 @@ class Assistant:
                 plan = self.planner.plan(text, self.ctx)
             except Exception:
                 log.exception("planejador LLM falhou")
-        # Política determinística: o LLM nunca pode decidir pesquisar na web por conta própria.
-        explicit_search = bool(re.search(rf"\b{V_SEARCH}\b", fold(text)))
-        if plan and any(intent.skill == "search_web" for intent in plan) and not explicit_search:
-            self.ctx.log.warning("planner.web_search_blocked", extra={"data": {"reason": "no_explicit_user_request"}})
-            return None
+        # Política determinística: ações do LLM precisam ter sido pedidas pelo usuário.
+        if plan and any(intent.source == "llm" for intent in plan):
+            reason = llm_block_reason(text, plan)
+            if reason:
+                event = "planner.web_search_blocked" if any(i.skill == "search_web" for i in plan) else "planner.plan_blocked"
+                self.ctx.log.warning(event, extra={"data": {"reason": reason}})
+                return None
         return plan
 
     # ---- fluxo completo ----
@@ -79,6 +85,28 @@ class Assistant:
         if sk is None:
             label = intent.params.get("text", intent.skill)
             return Result.error(self.ctx.t(f"Não sei fazer: {label}", f"I don't know how to: {label}"))
+        decision = self.policy.evaluate(sk, intent)
+        if decision == "block":
+            return Result.error(self.ctx.t("Essa ação está bloqueada pela política de segurança.",
+                                           "This action is blocked by the security policy."))
+        if decision == "confirm":
+            return self._ask_approval(sk, intent)
+        return self._perform(sk, intent)
+
+    def _ask_approval(self, sk, intent: Intent) -> Result:
+        shown = printable(", ".join(f"{k}={v}" for k, v in intent.params.items()))
+        prompt = self.ctx.t(f"O modelo quer executar: {sk.description} ({shown}). Autoriza?",
+                            f"The model wants to run: {sk.name} ({shown}). Allow it?")
+
+        def approved() -> Result:
+            self.policy.audit("approved", sk.name, risk_of(sk), intent.source)
+            self.policy.grant(sk)
+            return self._perform(sk, intent)
+
+        return confirm(self.ctx, prompt, approved)
+
+    def _perform(self, sk, intent: Intent) -> Result:
+        self.ctx.state["intent_source"] = intent.source
         t0 = time.perf_counter()
         try:
             res = run_skill(sk, self.ctx, intent.params)
@@ -91,7 +119,7 @@ class Assistant:
             "skill": sk.name, "param_names": sorted(intent.params),
             "param_chars": sum(len(str(v)) for v in intent.params.values()),
             "ok": res.ok, "ms": ms, "source": intent.source}})
-        self.ctx.memory.log_history(intent.raw, sk.name, res.ok)
+        self.ctx.memory.log_history(sk.name, res.ok)
         self.ctx.bus.emit("skill.executed", skill=sk.name, ok=res.ok)
         return res
 

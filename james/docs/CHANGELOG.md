@@ -1,5 +1,15 @@
 # Histórico de alterações
 
+## 2026-12-27: Prioridade 1 (fundação e segurança)
+- Policy Engine (`security/policy.py`): risco por skill, confirmação de ações do LLM, bloqueios, expiração e auditoria no log.
+- Histórico sem texto do usuário, retenção de 90 dias, `james-setup data export|delete`; rastros de erro sem mensagens.
+- Planejador: obrigatórios, valores aceitos, dependência de `move_item` e uma nova tentativa (`llm.plan_retries`).
+- Shell: `cwd` e ambiente controlados, confirmação reforçada para privilegiados, skill `simulate_shell`.
+- Comando único (`james "..."`) agora permite responder confirmações em terminal interativo.
+
+**Mudanças de comportamento:** ações do LLM pedem "sim"; comandos privilegiados pedem "confirmo"; programas não recebem
+todas as variáveis de ambiente.
+
 ## 2026-12-27: inicializador `james-up`
 
 Pedido do usuário: um comando que componha tudo (LLM, SearXNG, James) na `.venv`, na fase de testes.

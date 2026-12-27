@@ -57,7 +57,7 @@ def read_source(ctx, query: str, src: Source) -> Result:
             try:
                 text = ctx.llm.ask(_PAGE_SYSTEM, f"Pergunta: {query}\n\nTexto da página:\n{' '.join(paras)[:6000]}").text
             except Exception as e:
-                ctx.log.warning("llm falhou ao resumir página: %s", e)
+                ctx.log.warning("llm falhou ao resumir página: %s", type(e).__name__)
     text = _clip(text)
     return Result.success(f"{text}\n{ctx.t('Fonte', 'Source')}: {src.name} — {src.url}", speak=_clip(text, 400), source=src.url)
 
@@ -128,7 +128,7 @@ def answer_query(ctx, query: str, *, research: bool = False) -> Result:
                          "\n(Answer from the local model, no source; it may contain errors. To verify, ask: 'search for ...'.)")
             return Result.success(reply.text + note, speak=_clip(reply.text, 400))
         except Exception as e:
-            ctx.log.warning("llm falhou ao responder sem pesquisa: %s", e)
+            ctx.log.warning("llm falhou ao responder sem pesquisa: %s", type(e).__name__)
             return Result.error(ctx.t(
                 "Não consegui formular uma resposta com o modelo local. Se quiser consultar a internet, peça 'pesquise ...'.",
                 "I couldn't produce an answer with the local model. To consult the web, explicitly ask 'search for ...'.",

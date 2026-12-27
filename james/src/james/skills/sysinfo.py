@@ -20,6 +20,7 @@ def _gb(n: float) -> str:
     category="informação",
     params={"what": "time | date | cpu | memory | disk | battery | summary"},
     priority=70,
+    choices={"what": ("time", "date", "cpu", "memory", "disk", "battery", "summary")},
     patterns=[
         (r"(?:que\s+horas?\s+(?:sao|e)(?:\s+agora)?|qual\s+(?:e\s+)?a\s+hora(?:\s+atual)?|hora\s+atual|horas|"
          r"what\s+time\s+is\s+it(?:\s+now)?|what.?s\s+the\s+time|current\s+time|time)", {"what": "time"}),

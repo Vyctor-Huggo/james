@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import inspect
 import json
 import re
 import urllib.error
@@ -88,7 +89,16 @@ def build_system_prompt(registry: Mapping, state: dict) -> str:
     )
 
 
-def parse_plan(raw: str, registry: Mapping) -> list[Intent] | None:
+# etapa -> (parâmetro que, se ausente, cria a dependência; etapas anteriores que a satisfazem)
+_DEPENDS = {"move_item": ("dest", {"create_folder"})}
+
+
+def _required(sk) -> set[str]:
+    signature = inspect.signature(sk.fn).parameters.values()
+    return {p.name for p in signature if p.name != "ctx" and p.default is p.empty and p.name in sk.params}
+
+
+def parse_plan(raw: str, registry: Mapping, state: Mapping | None = None) -> list[Intent] | None:
     """Valida o plano inteiro antes de permitir que qualquer etapa seja executada."""
     if not isinstance(raw, str) or len(raw) > 32_000:
         return None
@@ -122,25 +132,51 @@ def parse_plan(raw: str, registry: Mapping) -> list[Intent] | None:
 
         params: dict[str, str] = {}
         for key, value in params_in.items():
-            if type(value) not in (str, int, float, bool):
+            if type(value) not in (str, int, float):  # todos os parâmetros são textuais
                 return None
             if isinstance(value, float) and (value != value or abs(value) == float("inf")):
                 return None
             rendered = str(value)
             if len(rendered) > 2048:
                 return None
+            if not rendered.strip() and key not in _required(sk):
+                continue  # opcional vazio = não informado
+            allowed = sk.choices.get(key)
+            if allowed:
+                rendered = rendered.strip().lower()
+                if rendered not in allowed:
+                    return None
             params[key] = rendered
+        if any(not params.get(key, "").strip() for key in _required(sk)):
+            return None
+        depends = _DEPENDS.get(sk.name)
+        if depends and not params.get(depends[0]):
+            earlier = {i.skill for i in intents}
+            if not (earlier & depends[1]) and not (state or {}).get("last_created"):
+                return None
         intents.append(Intent(sk.name, params, source="llm"))
     return intents
 
 
+def _wants_nothing(raw: str) -> bool:
+    return bool(re.search(r'"steps"\s*:\s*\[\s*\]', raw)) if isinstance(raw, str) else False
+
+
 class Planner:
-    def __init__(self, backend: LLMBackend, registry: Mapping):
+    def __init__(self, backend: LLMBackend, registry: Mapping, retries: int = 1):
         self.backend, self.registry = backend, registry
+        self.retries = max(0, min(retries, 2))
 
     def plan(self, text: str, ctx) -> list[Intent] | None:
-        raw = self.backend.complete(build_system_prompt(self.registry, ctx.state), text)
-        plan = parse_plan(raw, self.registry)
+        system = build_system_prompt(self.registry, ctx.state)
+        for _ in range(1 + self.retries):
+            raw = self.backend.complete(system, text)
+            plan = parse_plan(raw, self.registry, ctx.state)
+            if plan is not None or _wants_nothing(raw):  # "nenhuma skill serve" é resposta válida
+                break
+            # a correção não repete a resposta inválida: ela é conteúdo não confiável
+            system += ("\nSua resposta anterior era inválida. Confira skills, parâmetros obrigatórios, "
+                       "valores aceitos e a ordem das etapas.")
         for intent in plan or []:
             intent.raw = text
         return plan

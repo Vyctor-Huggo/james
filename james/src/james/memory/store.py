@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from ..nlu.text import fold, norm_key
@@ -41,7 +42,13 @@ class MemoryStore:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(path), check_same_thread=False)  # o agendador roda em outra thread
         self._lock = threading.RLock()
+        if str(path) != ":memory:":
+            try:
+                os.chmod(path, 0o600)  # dados pessoais: só o dono lê
+            except OSError:
+                pass
         with self._lock:
+            self.db.execute("PRAGMA secure_delete = ON")  # o que é apagado não fica legível no arquivo
             self.db.executescript(SCHEMA)
             self.db.commit()
 
@@ -112,8 +119,39 @@ class MemoryStore:
         return self._run("DELETE FROM procedures WHERE trigger = ?", (norm_key(trigger),)).rowcount > 0
 
     # ---- histórico ----
-    def log_history(self, text: str, skill: str, ok: bool) -> None:
-        self._run("INSERT INTO history(ts, text, skill, ok) VALUES (?,?,?,?)", (_now(), text, skill, int(ok)))
+    def log_history(self, skill: str, ok: bool) -> None:
+        """Só metadados: a frase do usuário nunca é gravada."""
+        self._run("INSERT INTO history(ts, skill, ok) VALUES (?,?,?)", (_now(), skill, int(ok)))
+
+    def purge_history(self, days: int) -> int:
+        if days <= 0:
+            return 0
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+        return self._run("DELETE FROM history WHERE ts < ?", (cutoff,)).rowcount
+
+    # ---- exportar e apagar ----
+    TABLES = {"history": ("history",), "facts": ("fact_vectors", "facts"), "procedures": ("procedures",),
+              "reminders": ("reminders",), "events": ("events",)}
+
+    def export_data(self) -> dict[str, list[dict]]:
+        out: dict[str, list[dict]] = {}
+        for table in ("facts", "procedures", "history", "reminders", "events"):
+            with self._lock:
+                cur = self.db.execute(f"SELECT * FROM {table}")
+                names = [d[0] for d in cur.description]
+                out[table] = [dict(zip(names, row)) for row in cur.fetchall()]
+        return out
+
+    def delete_data(self, target: str) -> int:
+        groups = list(self.TABLES) if target == "all" else [target]
+        total = 0
+        for group in groups:
+            for table in self.TABLES[group]:
+                rows = self._run(f"DELETE FROM {table}").rowcount
+                total += rows if table != "fact_vectors" else 0
+        with self._lock:
+            self.db.execute("VACUUM")
+        return total
 
     # ---- lembretes e timers (horários locais, sem fuso) ----
     def add_reminder(self, due: datetime, text: str, kind: str = "reminder") -> int:
