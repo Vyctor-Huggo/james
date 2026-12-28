@@ -27,6 +27,14 @@ def clean_value(value: str) -> str:
     return value.strip().strip("\"'“”‘’").strip()
 
 
+def clean_command(value: str) -> str:
+    """Tira só as aspas que envolvem o comando inteiro; as internas ficam."""
+    v = value.strip()
+    if len(v) >= 2 and v[0] in "\"'“‘" and v[-1] == {"“": "”", "‘": "’"}.get(v[0], v[0]) and v[0] not in v[1:-1]:
+        return v[1:-1].strip()
+    return v
+
+
 def norm_key(text: str) -> str:
     """Chave canônica para gatilhos de procedimentos."""
     return fold(clean(text)).strip()

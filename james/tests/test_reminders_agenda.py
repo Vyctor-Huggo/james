@@ -107,7 +107,7 @@ def test_add_event_variants(james):
 
 def test_cancel_event_asks_confirmation(james):
     run(james, "marque dentista amanhã às 15h")
-    res = run(james, "cancele o compromisso dentista")
+    run(james, "cancele o compromisso dentista")
     assert james.awaiting_reply and james.ctx.memory.all_events()
     assert run(james, "sim")[0].ok and james.ctx.memory.all_events() == []
 

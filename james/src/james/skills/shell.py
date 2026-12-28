@@ -135,7 +135,7 @@ def _execute(ctx, cmd: str, executable: str | None = None) -> Result:
 
     try:
         if output_path is None:
-            proc = subprocess.run(argv, shell=False, capture_output=True, text=True,
+            proc = subprocess.run(argv, shell=False, capture_output=True, text=True, errors="replace",
                                   timeout=timeout, check=False, cwd=cwd, env=env)
             out = (proc.stdout + proc.stderr).strip()[-2000:]
         else:
@@ -143,7 +143,8 @@ def _execute(ctx, cmd: str, executable: str | None = None) -> Result:
             mode = "a" if append else "w"
             with output_path.open(mode, encoding="utf-8") as stream:
                 proc = subprocess.run(argv, shell=False, stdout=stream, stderr=subprocess.PIPE,
-                                      text=True, timeout=timeout, check=False, cwd=cwd, env=env)
+                                      text=True, errors="replace", timeout=timeout, check=False,
+                                      cwd=cwd, env=env)
             out = (proc.stderr or "").strip()[-2000:]
     except subprocess.TimeoutExpired:
         return Result.error(ctx.t(f"Tempo esgotado ({timeout}s).", f"Timed out ({timeout}s)."))

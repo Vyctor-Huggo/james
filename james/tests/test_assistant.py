@@ -252,6 +252,8 @@ def test_model_cannot_invent_actions_for_small_talk(james, adapter, text, skill,
 
     class Inventive:
         def plan(self, said, ctx):
+            from james.nlu.intent import Intent
+
             return [Intent(skill, dict(params), raw=said, source="llm")]
 
     james.ctx.llm, james.planner = Chat(), Inventive()
@@ -261,7 +263,6 @@ def test_model_cannot_invent_actions_for_small_talk(james, adapter, text, skill,
 
 
 def test_search_result_is_saved_into_the_new_file(james, monkeypatch):
-    from pathlib import Path
 
     from james.skills import answer
     from james.web.sources import Source

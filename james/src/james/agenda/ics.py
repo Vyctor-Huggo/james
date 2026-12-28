@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 try:
     from zoneinfo import ZoneInfo
@@ -167,14 +167,6 @@ def _rule(rrule: str) -> dict:
     return dict(p.split("=", 1) for p in rrule.split(";") if "=" in p)
 
 
-def _month_add(d: datetime, months: int) -> datetime | None:
-    y, m = divmod(d.month - 1 + months, 12)
-    try:
-        return d.replace(year=d.year + y, month=m + 1)
-    except ValueError:  # dia 31 em mês curto: a regra pula esse mês
-        return None
-
-
 def _periods_before(freq: str, start: datetime, target: datetime, interval: int) -> int:
     """Quantos períodos inteiros da regra cabem entre o início e a janela (com folga de um)."""
     days = (target.date() - start.date()).days
@@ -183,36 +175,92 @@ def _periods_before(freq: str, start: datetime, target: datetime, interval: int)
     return max(0, spans.get(freq, 0) // max(1, interval) - 1)
 
 
-def _step(freq: str, start: datetime, k: int, interval: int, byday: list[int], bymonthday: list[int]):
-    """Datas do k-ésimo período da regra."""
-    if freq == "DAILY":
-        yield start + timedelta(days=k * interval)
-    elif freq == "WEEKLY":
-        week0 = start - timedelta(days=start.weekday()) + timedelta(weeks=k * interval)
-        for wd in sorted(byday or [start.weekday()]):
-            yield week0 + timedelta(days=wd)
-    elif freq == "MONTHLY":
-        base = _month_add(start.replace(day=1), k * interval)
-        for day in (bymonthday or [start.day]):
-            try:
-                yield base.replace(day=day)
-            except ValueError:
-                pass
-    elif freq == "YEARLY":
-        try:
-            yield start.replace(year=start.year + k * interval)
-        except ValueError:
-            pass
+def _month_days(year: int, month: int) -> list[date]:
+    first = date(year, month, 1)
+    following = date(year + month // 12, month % 12 + 1, 1)
+    return [first + timedelta(days=i) for i in range((following - first).days)]
+
+
+def _by_weekday(days: list[date], byday: list[tuple[int, int]]) -> list[date]:
+    """Aplica BYDAY a um mês (ou ano): 'TU' = todas as terças; '2TU' = a 2ª; '-1FR' = a última sexta."""
+    out: set[date] = set()
+    for n, wd in byday:
+        matches = [d for d in days if d.weekday() == wd]
+        if not n:
+            out.update(matches)
+        elif -len(matches) <= n <= len(matches):
+            out.add(matches[n - 1 if n > 0 else n])
+    return sorted(out)
+
+
+def _matches_monthday(d: date, bymonthday: list[int]) -> bool:
+    length = len(_month_days(d.year, d.month))
+    return d.day in bymonthday or d.day - length - 1 in bymonthday  # -1 = último dia
+
+
+def _period_days(freq: str, start: datetime, k: int, rule: dict) -> list[date]:
+    """Dias do k-ésimo período da regra, já filtrados pelos BY*."""
+    interval, byday, bymonthday, bymonth = rule["interval"], rule["byday"], rule["bymonthday"], rule["bymonth"]
+    first = start.date()
+    if freq in ("DAILY", "WEEKLY"):
+        if freq == "DAILY":
+            days = [first + timedelta(days=k * interval)]
+            if byday:
+                days = [d for d in days if d.weekday() in {wd for _, wd in byday}]
+            if bymonthday:
+                days = [d for d in days if _matches_monthday(d, bymonthday)]
+        else:
+            week0 = first - timedelta(days=first.weekday()) + timedelta(weeks=k * interval)
+            days = [week0 + timedelta(days=wd) for wd in sorted({wd for _, wd in byday} or {first.weekday()})]
+        return [d for d in days if not bymonth or d.month in bymonth]
+
+    if freq == "MONTHLY":
+        year, month0 = divmod(first.year * 12 + first.month - 1 + k * interval, 12)
+        if bymonth and month0 + 1 not in bymonth:
+            return []
+        groups = [_month_days(year, month0 + 1)]
+    else:  # YEARLY
+        year = first.year + k * interval
+        months = bymonth or (range(1, 13) if byday or bymonthday else [first.month])
+        groups = [_month_days(year, m) for m in sorted(months)]
+        if byday and not bymonth:  # sem BYMONTH, o ordinal do BYDAY conta no ano inteiro
+            groups = [[d for g in groups for d in g]]
+
+    out: list[date] = []
+    for days in groups:
+        chosen = _by_weekday(days, byday) if byday else days
+        if bymonthday:
+            chosen = [d for d in chosen if _matches_monthday(d, bymonthday)]
+        elif not byday:
+            chosen = [d for d in chosen if d.day == first.day]  # dia 31 pula mês curto
+        out += chosen
+    return out
+
+
+def _ints(value: str) -> list[int]:
+    return [int(x) for x in value.split(",") if x]
 
 
 def _candidates(rule: dict, start: datetime, periods: range):
-    freq, interval = rule.get("FREQ", ""), int(rule.get("INTERVAL", 1))
+    freq = rule.get("FREQ", "")
     if freq not in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY"):
         return
-    byday = [_WD[d[-2:]] for d in rule.get("BYDAY", "").split(",") if d[-2:] in _WD]
-    bymonthday = [int(x) for x in rule.get("BYMONTHDAY", "").split(",") if x]
+    parsed = {
+        "interval": int(rule.get("INTERVAL", 1)),
+        "byday": [(int(d[:-2] or 0), _WD[d[-2:]]) for d in rule.get("BYDAY", "").split(",") if d[-2:] in _WD],
+        "bymonthday": _ints(rule.get("BYMONTHDAY", "")),
+        "bymonth": _ints(rule.get("BYMONTH", "")),
+    }
+    setpos = _ints(rule.get("BYSETPOS", ""))
     for k in periods:
-        yield from _step(freq, start, k, interval, byday, bymonthday)
+        try:
+            days = _period_days(freq, start, k, parsed)
+        except (ValueError, OverflowError):  # passou do limite do calendário
+            return
+        if setpos:
+            days = sorted({days[p - 1 if p > 0 else p] for p in setpos if p and -len(days) <= p <= len(days)})
+        for d in days:
+            yield datetime.combine(d, start.time())
 
 
 def occurrences(ev: dict, win_start: datetime, win_end: datetime, limit: int = 4000) -> list[tuple[datetime, datetime]]:

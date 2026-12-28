@@ -9,7 +9,7 @@ from pathlib import Path
 from ..nlu.patterns import ART, INTO, NAMED, PREP_WITH, V_CREATE, V_MOVE, V_OPEN
 from ..nlu.text import fold
 from .apps import launch_with
-from .base import Result, skill
+from .base import Result, confirm, printable, skill
 
 SKIP_DIRS = {"node_modules", "__pycache__", "venv", "site-packages"}
 
@@ -92,6 +92,12 @@ def find_item(ctx, name: str, kind: str | None = None) -> list[Path]:
     return [by_name[m] for m in difflib.get_close_matches(target, list(by_name), n=3, cutoff=0.85)]
 
 
+def _is_exact(asked: str, found: Path) -> bool:
+    """O nome achado é o que foi pedido (sem acento/caixa; arquivo pode vir sem extensão)?"""
+    wanted = fold(Path(asked.strip()).expanduser().name)
+    return wanted == fold(found.name) or (found.is_file() and wanted == fold(found.stem))
+
+
 @skill(
     "create_folder",
     description="Cria uma pasta",
@@ -145,6 +151,7 @@ def move_item(ctx, item, dest=None):
     if not srcs:
         return Result.error(ctx.t(f"Não encontrei '{item}'.", f"I couldn't find '{item}'."))
     src = srcs[0]
+    dest_matches: list[Path] = []
     if dest is None:
         last = ctx.state.get("last_created")
         if not last or not Path(last).is_dir():
@@ -152,20 +159,35 @@ def move_item(ctx, item, dest=None):
                                       "Into which folder? There is no recently created folder."))
         dest_dir = Path(last)
     else:
-        dirs = find_item(ctx, dest, kind="dir")
-        if not dirs:
+        dest_matches = find_item(ctx, dest, kind="dir")
+        if not dest_matches:
             return Result.error(ctx.t(f"Não encontrei a pasta '{dest}'.", f"I couldn't find the folder '{dest}'."))
-        dest_dir = dirs[0]
-    s, d = src.resolve(), dest_dir.resolve()
-    if s == d or s in d.parents:
-        return Result.error(ctx.t("Não posso mover uma pasta para dentro dela mesma.", "Can't move a folder into itself."))
-    target = d / src.name
-    if target.exists():
-        return Result.error(ctx.t(f"Já existe '{src.name}' em {dest_dir.name}.", f"'{src.name}' already exists in {dest_dir.name}."))
-    shutil.move(str(src), str(target))
-    extra = ctx.t(f" ({len(srcs)} correspondências; usei {src})", f" ({len(srcs)} matches; used {src})") if len(srcs) > 1 else ""
-    return Result.success(ctx.t(f"Movi '{src.name}' para '{dest_dir.name}'.{extra}",
-                                f"Moved '{src.name}' into '{dest_dir.name}'.{extra}"), path=str(target))
+        dest_dir = dest_matches[0]
+
+    def move() -> Result:
+        # valida aqui porque o disco pode mudar enquanto a confirmação está pendente
+        if not src.exists() or not dest_dir.is_dir():
+            return Result.error(ctx.t("A origem ou o destino não existe mais.",
+                                      "The source or destination no longer exists."))
+        s, d = src.resolve(), dest_dir.resolve()
+        if s == d or s in d.parents:
+            return Result.error(ctx.t("Não posso mover uma pasta para dentro dela mesma.",
+                                      "Can't move a folder into itself."))
+        target = d / src.name
+        if target.exists():
+            return Result.error(ctx.t(f"Já existe '{src.name}' em {dest_dir.name}.",
+                                      f"'{src.name}' already exists in {dest_dir.name}."))
+        shutil.move(str(src), str(target))
+        return Result.success(ctx.t(f"Movi '{src.name}' para '{dest_dir.name}'.",
+                                    f"Moved '{src.name}' into '{dest_dir.name}'."), path=str(target))
+
+    doubtful = len(srcs) > 1 or not _is_exact(item, src)
+    if dest is not None:
+        doubtful = doubtful or len(dest_matches) > 1 or not _is_exact(dest, dest_dir)
+    if doubtful:  # nome aproximado ou ambíguo: mostra os caminhos antes de mexer
+        origin, goal = printable(str(src)), printable(str(dest_dir))
+        return confirm(ctx, ctx.t(f"Mover '{origin}' para '{goal}'?", f"Move '{origin}' into '{goal}'?"), move)
+    return move()
 
 
 @skill(

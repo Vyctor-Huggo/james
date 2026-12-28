@@ -31,7 +31,7 @@ class SearchUnavailable(RuntimeError):
 
 _STOP = {"o", "a", "os", "as", "um", "uma", "de", "do", "da", "dos", "das", "em", "no", "na", "nos", "nas", "que", "e", "ou",
          "para", "pra", "por", "com", "sobre", "qual", "quais", "quem", "quando", "onde", "como", "foi", "era", "eh", "sao",
-         "the", "a", "an", "of", "to", "in", "on", "is", "are", "was", "what", "who", "when", "where", "how", "why", "about"}
+         "the", "an", "of", "to", "in", "on", "is", "are", "was", "what", "who", "when", "where", "how", "why", "about"}
 _MIN_COVERAGE = 0.6  # fração das palavras da pergunta que o candidato precisa cobrir (título + trecho)
 _CANDIDATES = 5
 

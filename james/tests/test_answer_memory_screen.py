@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from james.llm.base import LLMReply, OllamaBackend, build_llm, parse_plan
-from james.memory.semantic import HashingEmbedder, RemoteEmbedder, SemanticMemory, cosine
+from james.llm.base import LLMReply, OllamaBackend, build_llm
+from james.memory.semantic import HashingEmbedder, RemoteEmbedder, SemanticMemory
 from james.config import Config
 from james.memory.store import MemoryStore
 from james.web.fetch import best_paragraphs, html_to_paragraphs

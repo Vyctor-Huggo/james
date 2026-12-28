@@ -1,7 +1,7 @@
 from james.nlu.parser import split_steps
 from james.nlu.text import detect_lang, fold, strip_wake_word
 from james.skills import load_builtin
-from james.skills.base import REGISTRY, validate_registry
+from james.skills.base import validate_registry
 
 
 def plan(james, text):

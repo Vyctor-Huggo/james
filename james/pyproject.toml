@@ -28,3 +28,6 @@ where = ["src"]
 pythonpath = ["src"]
 testpaths = ["tests"]
 markers = ["slow: testes mais demorados (treino de wake word com voz sintética)"]
+
+[tool.ruff.lint]
+select = ["E9", "F", "B033"]  # erros reais, sem regras de estilo

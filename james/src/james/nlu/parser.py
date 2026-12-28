@@ -12,7 +12,7 @@ import re
 from typing import TYPE_CHECKING, Callable, Mapping
 
 from .intent import Intent
-from .text import clean, clean_value, fold
+from .text import clean, clean_command, clean_value, fold
 
 if TYPE_CHECKING:  # evita import circular com james.skills
     from ..skills.base import Skill
@@ -125,6 +125,8 @@ class Parser:
                 params = dict(static)
                 for group in rx.groupindex:
                     if m.group(group) is not None:
-                        params[group] = clean_value(text[m.start(group):m.end(group)])
+                        value = text[m.start(group):m.end(group)]
+                        # em comandos, as aspas fazem parte da sintaxe
+                        params[group] = clean_command(value) if group == "cmd" else clean_value(value)
                 return Intent(skill.name, params, raw=text)
         return None

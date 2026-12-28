@@ -1,12 +1,10 @@
 import json
-import sys
-from pathlib import Path
 
 import pytest
 
 from james.config import Config, init_config
 from james.spotify import SpotifyClient, SpotifyError, challenge_for, login, pkce_pair
-from james.system.base import AdapterError, AppEntry, score_app
+from james.system.base import AdapterError
 from james.voice.playback import wav_bytes
 
 
