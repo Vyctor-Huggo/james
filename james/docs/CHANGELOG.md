@@ -1,5 +1,12 @@
 # Histórico de alterações
 
+## 28/12/2026
+
+- Agenda por mês e ano; "me diga o que tenho..." e "e amanhã?".
+- Confirmação mostra o compromisso entendido; "na minha agenda" sai do título.
+- Memória com categorias e metadados, projetos e contexto da conversa.
+- Tarefas, rotinas agendadas, diagnóstico, serviços e comandos de operação.
+
 ## 2026-12-27: fim da Prioridade 1, revisão de código e remoção do Windows
 - **Removido:** `WindowsAdapter`, áudio por `sounddevice`/`winsound`, extra `win` e testes do Windows.
 - Autorização opcional para comandos próprios de nível 2 (`security.confirm_level2`).

@@ -102,7 +102,7 @@ def _line(ctx, s: datetime, ev: dict, now: datetime, multi_day: bool) -> str:
     params={"when": "período (opcional)"},
     priority=75,
     patterns=[
-        r"(?:o\s+que\s+(?:eu\s+)?tenho|quais\s+(?:sao\s+)?(?:os\s+)?(?:meus\s+)?compromissos|minha\s+agenda|meus\s+compromissos|"
+        r"(?:(?:me\s+)?(?:diga|fale|mostre|conte)(?:-me)?\s+)?(?:o\s+que\s+(?:eu\s+)?tenho|quais\s+(?:sao\s+)?(?:os\s+)?(?:meus\s+)?compromissos|minha\s+agenda|meus\s+compromissos|"
         r"tenho\s+(?:algo|algum\s+compromisso|compromissos|reuniao|reunioes)|qual\s+(?:e\s+)?a\s+minha\s+agenda)"
         r"(?:\s+(?:de|para|pra|na|no|em|da|do|nesta|neste|nessa|nesse|esta|este)?\s*(?P<when>.+))?",
         r"(?:what.?s\s+on\s+my\s+(?:calendar|schedule|agenda)|what\s+do\s+i\s+have|show\s+(?:me\s+)?my\s+(?:calendar|schedule|agenda)|"
@@ -148,12 +148,32 @@ def next_event(ctx):
                                 f"Your next event is {ev['title']}, {format_when(s, now, 'en')}."))
 
 
+_IN_CALENDAR = re.compile(r"\s*\b(?:na|no|em|in|to|on)\s+(?:a\s+)?(?:minha|meu|my)\s+(?:agenda|calend[aá]rio|calendar)"
+                          r"(?:\s+principal)?", re.I)
+
+
+def _event_of(rest: str, now: datetime) -> tuple[str, datetime] | None:
+    r = split_what_when(_IN_CALENDAR.sub("", rest), now)
+    if r is None or not r[2].get("has_day") and not r[2].get("has_time"):
+        return None
+    return r[0], r[1]
+
+
+def _preview_event(ctx, rest):
+    found = _event_of(rest, datetime.now())
+    if not found or not found[0]:
+        return None
+    when = format_when(found[1], datetime.now(), ctx.lang)
+    return ctx.t(f"marcar '{found[0]}' para {when}", f"schedule '{found[0]}' for {when}")
+
+
 @skill(
     "add_event",
     description="Marca um compromisso na agenda ('marque reunião com o time sexta às 15h')",
     category="agenda",
     params={"rest": "o quê e quando"},
     priority=57,
+    preview=_preview_event,
     patterns=[
         r"(?:marque|marcar|agende|agendar|schedule|book)\s+(?:um\s+|uma\s+|a\s+|an?\s+)?(?P<rest>.+)",
         r"(?:adicione|adicionar|crie|criar|add|create|anote)\s+(?:um\s+|uma\s+|an?\s+)?(?:evento|compromisso|reuniao|consulta|event|meeting|appointment)\s+(?P<rest>.+)",
@@ -163,10 +183,10 @@ def next_event(ctx):
 )
 def add_event(ctx, rest):
     now = datetime.now()
-    r = split_what_when(rest, now)
-    if r is None or not r[2].get("has_day") and not r[2].get("has_time"):
+    found = _event_of(rest, now)
+    if found is None:
         return Result.error(ctx.t("Quando? Ex.: 'marque dentista dia 20 às 9h'.", "When? E.g. 'schedule dentist on the 20th at 9am'."))
-    what, start, _ = r
+    what, start = found
     if not what:
         return Result.error(ctx.t("Marcar o quê? Diga o nome do compromisso.", "What should I schedule?"))
     minutes = int(ctx.config.get("calendar.default_minutes", 60))

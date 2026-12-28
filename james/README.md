@@ -58,6 +58,9 @@ usa `sudo` com a sua confirmação. Contrato e limites em `docs/INICIALIZADOR.md
 | Ver a tela (OCR + LLM com visão) | `o que significa esse erro` · `leia minha tela` · `copie esse texto` |
 | Respostas sem pesquisa automática | `quem foi Santos Dumont` (conhecimento do modelo local) · `pesquise ...` (consulta a web somente quando solicitada) |
 | Tocar de verdade no Spotify | `quero ouvir Linkin Park` (`james-setup spotify`) |
+| Memória com validade e projetos | `lembre por 3 dias que ...` · `anote no projeto James que ...` |
+| Tarefas e rotinas | `minhas tarefas` · `retome a tarefa 2` · `agende a rotina modo foco todo dia às 8h` |
+| Operação | `status` · `diagnóstico` · `status do serviço docker` · `status do git` |
 | Memória semântica | `qual é o meu café favorito` · `escreva um e-mail pedindo férias` |
 
 ## Arquitetura
@@ -120,6 +123,9 @@ model = "llama3.1"
 - [x] Ver a tela (seleção e OCR), Spotify pela Web API, memória semântica
 - [x] Modo de conversa com o modelo local e gravação de pesquisas em arquivo
 - [x] Segurança: política por nível de risco, confirmações e retenção de dados
+- [x] Memória com categorias, validade, sensibilidade e projetos; continuidade da conversa
+- [x] Tarefas com estados, cancelamento e retomada; rotinas agendadas autorizadas
+- [x] Diagnóstico, serviços, git e comandos `status`, `memory`, `tasks`, `permissions`, `providers`, `skills`, `diagnostics`
 
 O que falta está em `docs/JAMES_PENDENCIAS.md`.
 

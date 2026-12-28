@@ -125,7 +125,7 @@ def answer_query(ctx, query: str, *, research: bool = False) -> Result:
                 "I don't have enough information to answer confidently. If you want, explicitly ask: 'search for ...'.",
             ))
         try:
-            reply = ctx.llm.ask(_SYSTEM, query, ground=False)
+            reply = ctx.llm.ask(_SYSTEM, ctx.with_context(query), ground=False)
             note = ctx.t("\n(Resposta do modelo local, sem fonte; pode conter erros. Para verificar, peça: 'pesquise ...'.)",
                          "\n(Answer from the local model, no source; it may contain errors. To verify, ask: 'search for ...'.)")
             ctx.state["last_answer"] = reply.text + note

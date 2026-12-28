@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 
+from ..memory.classify import category_of, is_sensitive, split_expiry
 from ..nlu.text import fold
 from ..nlu.timeparse import split_what_when
 from .base import Result, confirm, skill
@@ -33,8 +34,59 @@ def remember(ctx, fact):
                 return Result.error(ctx.t("Essa ação está bloqueada pela política de segurança.",
                                           "This action is blocked by the security policy."))
             return set_reminder(ctx, re.sub(r"^(?:de|para|to)\s+", "", fact, flags=re.I))
-    ctx.semantic.add(fact)
-    return Result.success(ctx.t(f"Anotado: {fact}", f"Noted: {fact}"))
+    from datetime import datetime
+
+    fact, expires = split_expiry(fact, datetime.now())
+    return _store(ctx, fact, expires=expires)
+
+
+def _store(ctx, fact: str, *, expires=None, project: str | None = None) -> Result:
+    sensitive = is_sensitive(fact)
+    ctx.semantic.add(fact, category="projeto" if project else category_of(fact), sensitive=sensitive,
+                     expires=expires, project=project)
+    until = ctx.t(f" (vale até {expires:%d/%m %H:%M})", f" (until {expires:%m/%d %H:%M})") if expires else ""
+    warn = ctx.t(" Marquei como sensível: não vai para textos que eu escrever nem para a conversa.",
+                 " Marked as sensitive: it is kept out of chat and drafts.") if sensitive else ""
+    return Result.success(ctx.t(f"Anotado: {fact}", f"Noted: {fact}") + until + warn)
+
+
+@skill(
+    "project_note",
+    description="Anota algo na memória de um projeto",
+    category="memória",
+    params={"project": "nome do projeto", "note": "o que anotar"},
+    priority=85,
+    atomic=True,
+    patterns=[r"(?:anote|anota|lembre|guarde|note)\s+(?:no|na|para\s+o|in)\s+(?:meu\s+)?(?:projeto|project)\s+"
+              r"(?P<project>.+?)(?:\s+(?:que|that)\s+|\s*:\s*)(?P<note>.+)"],
+    examples=["anote no projeto James que falta testar o microfone"],
+)
+def project_note(ctx, project, note):
+    return _store(ctx, note, project=project.strip())
+
+
+@skill(
+    "project_recall",
+    description="Mostra o que está anotado sobre um projeto, ou lista os projetos",
+    category="memória",
+    params={"project": "nome do projeto (opcional)"},
+    priority=85,
+    patterns=[r"(?:quais\s+(?:sao\s+)?(?:os\s+)?meus\s+projetos|liste\s+(?:os\s+)?(?:meus\s+)?projetos|my\s+projects)",
+              r"(?:o\s+que\s+(?:voce\s+)?(?:sabe|lembra|tem)\s+(?:do|no|sobre\s+o)|(?:qual\s+(?:e\s+)?o\s+)?status\s+do|resumo\s+do)\s+projeto\s+(?P<project>.+)",
+              r"what\s+do\s+you\s+(?:know|have)\s+(?:about|on)\s+project\s+(?P<project>.+)"],
+    examples=["o que você sabe do projeto James"],
+)
+def project_recall(ctx, project=None):
+    records = [r for r in ctx.memory.fact_records() if r["project"]]
+    if not project:
+        names = sorted({r["project"] for r in records}, key=fold)
+        return Result.success("\n".join(f"• {n}" for n in names) if names else
+                              ctx.t("Nenhum projeto anotado ainda.", "No projects yet."))
+    wanted = fold(project).strip(" ?.!")
+    notes = [r["text"] for r in records if fold(r["project"]) == wanted]
+    if not notes:
+        return Result.success(ctx.t(f"Não tenho nada do projeto {project}.", f"Nothing about project {project}."))
+    return Result.success("\n".join(f"• {n}" for n in notes))
 
 
 @skill(
@@ -86,7 +138,13 @@ def forget(ctx, topic):
     params={"query": "a pergunta"},
     priority=8,
     patterns=[r"(?P<query>(?:qual|quais|quando|onde|quem|o\s+que|como)\s+(?:e|era|sao|foi|esta|ficava)?\s*(?:o|a|os|as)?\s*(?:meu|minha|meus|minhas)\s+.+)",
-              r"(?P<query>(?:what|when|where|who|which)\s+(?:is|are|was)\s+my\s+.+)"],
+              r"(?P<query>(?:what|when|where|who|which)\s+(?:is|are|was)\s+my\s+.+)",
+              r"(?P<query>(?:que\s+dia|em\s+que\s+dia)\s+(?:e|eh|sera|cai)\s+(?:o\s+)?(?:meu|minha)\s+.+)",
+              r"(?P<query>qual\s+(?:e\s+)?o\s+nome\s+d[oae]\s+(?:meu|minha)\s+.+)",
+              r"(?P<query>onde\s+(?:eu\s+)?(?:moro|trabalho|estudo|nasci)\b.*)",
+              r"(?P<query>(?:o\s+que|do\s+que)\s+eu\s+(?:mais\s+)?(?:gosto|prefiro|adoro|odeio)\b.*)",
+              r"(?P<query>(?:voce\s+)?(?:sabe|lembra)\s+(?:qual\s+e\s+|quando\s+e\s+|onde\s+esta\s+)?(?:o\s+|a\s+)?(?:meu|minha)\s+.+)",
+              r"(?P<query>where\s+do\s+i\s+(?:live|work|study)\b.*)"],
     examples=["qual é o meu café favorito"],
 )
 def ask_personal(ctx, query):
@@ -117,7 +175,8 @@ def write_from_memory(ctx, request):
     if ctx.llm is None:
         return Result.error(ctx.t("Para escrever textos preciso de um LLM: ative [llm] no config e configure o Ollama. Veja docs/RECURSOS.md.",
                                   "To write texts I need a local LLM: enable [llm] and configure Ollama."))
-    hits = [t for _, t in ctx.semantic.search(request, k=8, min_score=0.15)]
+    private = {r["text"] for r in ctx.memory.fact_records() if r["sensitive"]}
+    hits = [t for _, t in ctx.semantic.search(request, k=8, min_score=0.15) if t not in private]
     context = ("Memórias do usuário:\n" + "\n".join(f"- {f}" for f in hits) + "\n\n") if hits else ""
     try:
         reply = ctx.llm.ask(_WRITE_SYSTEM, context + request)

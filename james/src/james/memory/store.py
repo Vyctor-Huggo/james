@@ -25,7 +25,18 @@ CREATE TABLE IF NOT EXISTS events(
     id INTEGER PRIMARY KEY, uid TEXT UNIQUE, title TEXT NOT NULL, start TEXT NOT NULL, end TEXT,
     all_day INTEGER NOT NULL DEFAULT 0, location TEXT, notes TEXT, source TEXT NOT NULL DEFAULT 'local',
     rrule TEXT, exdates TEXT, notified_for TEXT);
+CREATE TABLE IF NOT EXISTS tasks(
+    id INTEGER PRIMARY KEY, title TEXT NOT NULL, steps TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0,
+    total INTEGER NOT NULL, state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS routines(
+    id INTEGER PRIMARY KEY, trigger TEXT NOT NULL, at TEXT NOT NULL, days TEXT NOT NULL, last_run TEXT);
 """
+
+# metadados dos fatos (bancos antigos ganham as colunas ao abrir)
+_FACT_COLUMNS = {"category": "TEXT NOT NULL DEFAULT 'geral'", "origin": "TEXT NOT NULL DEFAULT 'usuario'",
+                 "confidence": "REAL NOT NULL DEFAULT 1.0", "sensitive": "INTEGER NOT NULL DEFAULT 0",
+                 "expires_at": "TEXT", "project": "TEXT"}
+FINISHED = ("concluida", "cancelada")
 
 
 def _now() -> str:
@@ -50,6 +61,10 @@ class MemoryStore:
         with self._lock:
             self.db.execute("PRAGMA secure_delete = ON")  # o que é apagado não fica legível no arquivo
             self.db.executescript(SCHEMA)
+            have = {r[1] for r in self.db.execute("PRAGMA table_info(facts)")}
+            for name, kind in _FACT_COLUMNS.items():
+                if name not in have:
+                    self.db.execute(f"ALTER TABLE facts ADD COLUMN {name} {kind}")
             self.db.commit()
 
     def _run(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
@@ -63,11 +78,68 @@ class MemoryStore:
             return self.db.execute(sql, params).fetchall()
 
     # ---- fatos ----
-    def add_fact(self, text: str) -> int:
-        return self._run("INSERT INTO facts(text, created_at) VALUES (?, ?)", (text.strip(), _now())).lastrowid
+    def add_fact(self, text: str, *, category: str = "geral", sensitive: bool = False, expires: datetime | None = None,
+                 project: str | None = None, origin: str = "usuario", confidence: float = 1.0) -> int:
+        return self._run(
+            "INSERT INTO facts(text, created_at, category, origin, confidence, sensitive, expires_at, project) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (text.strip(), _now(), category, origin, confidence, int(sensitive),
+             expires.isoformat(timespec="seconds") if expires else None, project)).lastrowid
+
+    def fact_records(self) -> list[dict]:
+        """Só os fatos ainda válidos, com os metadados."""
+        rows = self._all("SELECT id, text, category, origin, confidence, sensitive, expires_at, project FROM facts "
+                         "WHERE expires_at IS NULL OR expires_at > ? ORDER BY id",
+                         (datetime.now().isoformat(timespec="seconds"),))
+        keys = ("id", "text", "category", "origin", "confidence", "sensitive", "expires_at", "project")
+        return [dict(zip(keys, r)) for r in rows]
 
     def facts(self) -> list[tuple[int, str]]:
-        return [(r[0], r[1]) for r in self._all("SELECT id, text FROM facts ORDER BY id")]
+        return [(r["id"], r["text"]) for r in self.fact_records()]
+
+    def purge_expired_facts(self) -> None:
+        for (text,) in self._all("SELECT text FROM facts WHERE expires_at <= ?",
+                                 (datetime.now().isoformat(timespec="seconds"),)):
+            self.delete_fact_text(text)
+
+    # ---- tarefas (os passos só existem enquanto a tarefa não termina) ----
+    def add_task(self, title: str, steps: list[dict]) -> int:
+        return self._run("INSERT INTO tasks(title, steps, total, state, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+                         (title, json.dumps(steps, ensure_ascii=False), len(steps), "executando", _now(), _now())).lastrowid
+
+    def update_task(self, tid: int, state: str, done: int | None = None) -> None:
+        self._run("UPDATE tasks SET state = ?, done = COALESCE(?, done), updated_at = ? WHERE id = ?",
+                  (state, done, _now(), tid))
+        if state in FINISHED:
+            self._run("UPDATE tasks SET steps = '[]' WHERE id = ?", (tid,))
+
+    def tasks(self) -> list[dict]:
+        rows = self._all("SELECT id, title, steps, done, total, state FROM tasks ORDER BY id")
+        return [{"id": i, "title": t, "steps": json.loads(s), "done": d, "total": n, "state": st}
+                for i, t, s, d, n, st in rows]
+
+    def interrupt_tasks(self) -> None:
+        """O que ficou 'executando' de uma sessão anterior foi interrompido."""
+        self._run("UPDATE tasks SET state = 'interrompida' WHERE state IN ('executando', 'aguardando')")
+
+    def purge_tasks(self, days: int) -> None:
+        if days > 0:
+            cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+            self._run("DELETE FROM tasks WHERE updated_at < ?", (cutoff,))
+
+    # ---- rotinas ----
+    def add_routine(self, trigger: str, at: str, days: str) -> int:
+        return self._run("INSERT INTO routines(trigger, at, days) VALUES (?,?,?)", (trigger, at, days)).lastrowid
+
+    def routines(self) -> list[dict]:
+        rows = self._all("SELECT id, trigger, at, days, last_run FROM routines ORDER BY at")
+        return [{"id": i, "trigger": t, "at": a, "days": d, "last_run": r} for i, t, a, d, r in rows]
+
+    def mark_routine_run(self, rid: int, day: str) -> None:
+        self._run("UPDATE routines SET last_run = ? WHERE id = ?", (day, rid))
+
+    def delete_routine(self, rid: int) -> bool:
+        return self._run("DELETE FROM routines WHERE id = ?", (rid,)).rowcount > 0
 
     def search_facts(self, query: str | None = None) -> list[str]:
         rows = [t for _, t in self.facts()]
@@ -129,11 +201,12 @@ class MemoryStore:
 
     # ---- exportar e apagar ----
     TABLES = {"history": ("history",), "facts": ("fact_vectors", "facts"), "procedures": ("procedures",),
-              "reminders": ("reminders",), "events": ("events",)}
+              "reminders": ("reminders",), "events": ("events",),
+              "tasks": ("tasks",), "routines": ("routines",)}
 
     def export_data(self) -> dict[str, list[dict]]:
         out: dict[str, list[dict]] = {}
-        for table in ("facts", "procedures", "history", "reminders", "events"):
+        for table in ("facts", "procedures", "history", "reminders", "events", "tasks", "routines"):
             with self._lock:
                 cur = self.db.execute(f"SELECT * FROM {table}")
                 names = [d[0] for d in cur.description]

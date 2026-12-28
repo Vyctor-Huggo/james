@@ -36,6 +36,7 @@ class Scheduler:
                 msg += ctx.t(f" (era para {r['due']:%d/%m %H:%M})", f" (was due {r['due']:%m/%d %H:%M})")
             self._emit("reminder.due", msg, r["kind"], r["text"])
             fired.append({"id": r["id"], "message": msg})
+        self._routines(now)
         minutes = int(ctx.config.get("calendar.notify_minutes", 10) or 0)
         if events and minutes > 0:
             for ev in ctx.memory.all_events():
@@ -50,6 +51,16 @@ class Scheduler:
                         self._emit("event.soon", msg, "event", ev["title"])
                         fired.append({"event": ev["id"], "message": msg})
         return fired
+
+    def _routines(self, now: datetime) -> None:
+        """Na hora marcada (com 10 min de tolerância: rotina perdida não roda horas depois)."""
+        today = now.date().isoformat()
+        for r in self.ctx.memory.routines():
+            if r["last_run"] == today or str(now.weekday()) not in r["days"]:
+                continue
+            due = now.replace(hour=int(r["at"][:2]), minute=int(r["at"][3:]), second=0, microsecond=0)
+            if due <= now < due + timedelta(minutes=10):
+                self.ctx.bus.emit("routine.due", routine=r, day=today)
 
     def _emit(self, topic: str, message: str, kind: str, text: str) -> None:
         self.ctx.bus.emit(topic, message=message, kind=kind, text=text)

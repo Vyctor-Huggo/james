@@ -45,6 +45,7 @@ class Skill:
     examples: list[str]
     risk: int | None = None  # None: tabela do Policy Engine
     choices: dict[str, tuple[str, ...]] = field(default_factory=dict)  # valores aceitos vindos do LLM
+    preview: Callable[..., str | None] | None = None  # descreve a ação concreta na confirmação
 
 
 REGISTRY: dict[str, Skill] = {}
@@ -63,6 +64,7 @@ def skill(
     examples: tuple[str, ...] | list[str] = (),
     risk: int | None = None,
     choices: dict[str, tuple[str, ...]] | None = None,
+    preview: Callable[..., str | None] | None = None,
 ):
     """Decorador que registra uma skill. Padrões são regex sobre texto normalizado (sem acento, minúsculo).
 
@@ -76,7 +78,7 @@ def skill(
             compiled.append((re.compile(rx, re.I), dict(static)))
         REGISTRY[name] = Skill(name, fn, description, category, params or {}, compiled,
                                priority, atomic, llm, list(examples),
-                               risk, choices or {})
+                               risk, choices or {}, preview)
         return fn
 
     return decorator

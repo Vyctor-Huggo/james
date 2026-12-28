@@ -29,6 +29,8 @@ def _days(cfg: Config, key: str, default: int) -> int:
 def _apply_retention(cfg: Config, memory: MemoryStore) -> None:
     memory.purge_history(_days(cfg, "privacy.history_days", 90))
     memory.purge_done_reminders(_days(cfg, "privacy.reminders_days", 30))
+    memory.purge_expired_facts()
+    memory.purge_tasks(_days(cfg, "privacy.history_days", 90))
     voice_days = _days(cfg, "privacy.voice_commands_days", 30)
     if voice_days > 0:
         delete_voice_commands(data_dir() / "voice", voice_days)
@@ -42,6 +44,7 @@ def build_assistant(config: Config | None = None, db_path=None, adapter=None, us
         load_user_skills(config_dir() / "skills")
     memory = MemoryStore(db_path or data_dir() / "memory.db")
     _apply_retention(cfg, memory)
+    memory.interrupt_tasks()
     llm = llm if llm is not None else build_llm(cfg)
     if spotify is None:
         from .spotify import SpotifyClient

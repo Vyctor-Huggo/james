@@ -7,7 +7,8 @@ import logging
 from pathlib import Path
 
 BUILTIN = ["apps", "files", "web", "media", "clipboard", "sysinfo", "memory_skills", "reminders", "agenda", "answer",
-           "screen", "teach", "shell", "help"]
+           "screen", "teach", "shell", "help",
+           "tasks", "operations"]
 _loaded = False
 log = logging.getLogger("james.skills")
 

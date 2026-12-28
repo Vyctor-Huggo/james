@@ -1,38 +1,26 @@
 # JAMES: o que falta fazer
 
-Atualizado em 27/12/2026. Arquitetura e regras em `JAMES_MASTER_BLUEPRINT.md`.
+Atualizado em 28/12/2026. Arquitetura e regras em `JAMES_MASTER_BLUEPRINT.md`.
 
 ## Validar em uso real
 
-- [ ] Agenda iCal, OCR de tela e notificações.
-- [ ] Interrupção da fala com o seu microfone.
-- [ ] Recusar ("não") uma ação proposta pelo Ollama.
+Agenda iCal, OCR de tela, notificações, interrupção da fala e recusa de ação do modelo: testados em 28/12/2026.
+
+- [ ] Memória (validade, sensível, projetos) e perguntas pessoais novas.
+- [ ] Tarefas (falha, retomada, cancelamento) e rotinas agendadas.
+- [ ] `status`, `diagnostics` e controle de serviços com o systemd real.
 
 ## Limites conhecidos
 
+- Contexto da conversa: só as 4 últimas trocas, apenas na memória; frases sensíveis ficam de fora.
+- Sensibilidade e categoria são deduzidas por palavras-chave, podem errar.
+- Rotinas só rodam com o James aberto, com 10 minutos de tolerância.
 - A detecção de comando privilegiado olha nomes; isolamento de verdade exigiria uma sandbox.
 - Testes de segurança ainda sem injeção de prompt e fuzz do shell e do JSON.
 
 ## Testes de segurança
 
 - [ ] Injeção de prompt (página ou tela maliciosa nunca vira plano) e fuzz do shell e do JSON do planejador.
-
-## Contexto e memória
-
-- [ ] Modelo de memória com categorias e metadados (origem, confiança, validade, sensibilidade).
-- [ ] Recuperação contextual e continuidade da conversa.
-- [ ] Memória de projetos.
-- [ ] Reconhecer mais formas de pergunta pessoal.
-
-## Agent Engine
-
-- [ ] Tarefas com identificador, estados, verificação, cancelamento e retomada.
-
-## Inteligência operacional
-
-- [ ] Diagnóstico Linux, controle de serviços e ferramentas de desenvolvimento.
-- [ ] Rotinas agendadas autorizadas.
-- [ ] Comandos `james status`, `memory`, `tasks`, `permissions`, `providers`, `skills`, `diagnostics`.
 
 ## Conversação, resiliência e observabilidade
 

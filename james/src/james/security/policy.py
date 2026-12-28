@@ -22,6 +22,10 @@ RISK = {
     "open_app": 1, "open_with": 1, "open_path": 1, "media_control": 1, "play_music": 1, "search_web": 1,
     "create_folder": 2, "create_file": 2, "save_answer": 2, "move_item": 2, "copy_selection": 2, "copy_text": 2, "screen_copy": 2,
     "remember": 2, "set_timer": 2, "set_reminder": 2, "add_event": 2, "teach_inline": 2, "teach_start": 2,
+    "project_recall": 0, "list_tasks": 0, "list_routines": 0, "status": 0, "memory_summary": 0, "permissions": 0,
+    "providers": 0, "list_skills": 0, "diagnostics": 0, "dev_status": 0, "service_status": 0,
+    "cancel_task": 1, "resume_task": 1, "project_note": 2,
+    "add_routine": 3, "delete_routine": 3, "service_control": 3,
     "forget": 3, "forget_procedure": 3, "cancel_reminder": 3, "cancel_event": 3, "run_shell": 3,
 }
 # Skills que já pedem a própria confirmação (mostrando o comando) quando a origem é o LLM.
@@ -94,6 +98,10 @@ class PolicyEngine:
         """Seus próprios comandos de nível 2: por padrão há confiança; dá para exigir autorização."""
         mode = self.config.get("security.confirm_level2", "never")
         return mode == "always" or (mode == "once" and name not in self._trusted)
+
+    def unattended_ok(self, skill) -> bool:
+        """Pode rodar sem ninguém para responder (rotina agendada)?"""
+        return risk_of(skill) <= 2 and skill.name not in (self.config.get("security.blocked_skills", []) or [])
 
     def approve(self, skill, source: str) -> None:
         self.audit("approved", skill.name, risk_of(skill), source)

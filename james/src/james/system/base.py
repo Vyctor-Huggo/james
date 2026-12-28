@@ -2,6 +2,7 @@
 """
 from __future__ import annotations
 
+import subprocess
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from difflib import SequenceMatcher
@@ -120,6 +121,15 @@ class SystemAdapter(ABC):
     @abstractmethod
     def media(self, action: str) -> None:
         """action: play | pause | toggle | next | previous"""
+
+    def capture(self, argv: Sequence[str], timeout: float = 10) -> tuple[int, str]:
+        """Roda um programa sem shell e devolve (código, saída)."""
+        try:
+            p = subprocess.run(list(argv), capture_output=True, text=True, errors="replace", timeout=timeout,
+                               stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return 127, type(e).__name__
+        return p.returncode, (p.stdout + p.stderr).strip()
 
     @abstractmethod
     def stats(self) -> dict:

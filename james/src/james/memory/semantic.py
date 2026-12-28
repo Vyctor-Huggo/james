@@ -98,8 +98,8 @@ class SemanticMemory:
         for (fid, _), v in zip(items, vecs):
             self.store.set_vector(fid, self.embedder.name, v)
 
-    def add(self, text: str) -> int:
-        fid = self.store.add_fact(text)
+    def add(self, text: str, **meta) -> int:
+        fid = self.store.add_fact(text, **meta)
         self._index([(fid, text)])
         return fid
 
