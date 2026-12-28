@@ -8,7 +8,7 @@ import time
 from ..nlu.intent import Intent
 from ..nlu.parser import Parser
 from ..nlu.text import detect_lang, fold, strip_wake_word
-from ..security.policy import PolicyEngine, llm_block_reason, risk_of
+from ..security.policy import PolicyEngine, llm_block_reason
 from ..skills.base import REGISTRY, Result, confirm, printable, run_skill
 from .context import Context
 
@@ -32,6 +32,7 @@ class Assistant:
         self.ctx, self.parser, self.planner = ctx, parser, planner
         self.policy = PolicyEngine(ctx.config)
         self._followup = None
+        self._counted: set[str] = set()
         self._queue: list[Intent] = []
         self.scheduler = None  # definido pelo bootstrap
 
@@ -96,6 +97,7 @@ class Assistant:
             self.ctx.log.info("intent.unknown", extra={"data": {"chars": len(text)}})
             return [Result.error(self.ctx.t("Não entendi. Diga 'ajuda' para ver o que sei fazer.",
                                             "I didn't get that. Say 'help' to see what I can do."), unknown=True)]
+        self._counted = set()
         self.ctx.bus.emit("plan.created", steps=[(i.skill, i.params) for i in plan])
         return self._run(plan)
 
@@ -114,18 +116,24 @@ class Assistant:
 
     def _ask_approval(self, sk, intent: Intent) -> Result:
         shown = printable(", ".join(f"{k}={v}" for k, v in intent.params.items()))
-        prompt = self.ctx.t(f"O modelo quer executar: {sk.description} ({shown}). Autoriza?",
-                            f"The model wants to run: {sk.name} ({shown}). Allow it?")
+        what = re.sub(r"\s*\(.*\)", "", sk.description)  # o exemplo entre parênteses confunde a pergunta
+        if intent.source == "llm":
+            prompt = self.ctx.t(f"O modelo quer executar: {what} ({shown}). Autoriza?",
+                                f"The model wants to run: {sk.name} ({shown}). Allow it?")
+        else:
+            prompt = self.ctx.t(f"Autoriza: {what} ({shown})?", f"Allow: {sk.name} ({shown})?")
 
         def approved() -> Result:
-            self.policy.audit("approved", sk.name, risk_of(sk), intent.source)
-            self.policy.grant(sk)
+            self.policy.approve(sk, intent.source)
             return self._perform(sk, intent)
 
         return confirm(self.ctx, prompt, approved)
 
     def _perform(self, sk, intent: Intent) -> Result:
         self.ctx.state["intent_source"] = intent.source
+        if intent.procedure and intent.procedure not in self._counted:
+            self._counted.add(intent.procedure)
+            self.ctx.memory.count_procedure_use(intent.procedure)
         t0 = time.perf_counter()
         try:
             res = run_skill(sk, self.ctx, intent.params)

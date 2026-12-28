@@ -10,6 +10,9 @@ from ..nlu.timeparse import format_when, parse_moment, split_what_when
 from .base import Result, confirm, skill
 
 
+MAX_LINES = 20  # um ano de agenda com eventos semanais não cabe na tela
+
+
 def sync_sources(ctx, http=None) -> list[str]:
     """Baixa os .ics configurados e substitui os eventos de cada fonte. Devolve mensagens por URL."""
     from ..web.fetch import http_get
@@ -47,10 +50,32 @@ def agenda_between(ctx, start: datetime, end: datetime) -> list[tuple[datetime, 
     return sorted(items, key=lambda x: x[0])
 
 
+def _next_month(d: datetime) -> datetime:
+    return d.replace(year=d.year + d.month // 12, month=d.month % 12 + 1, day=1)
+
+
+def _month_or_year(f: str, today: datetime) -> tuple[datetime, datetime, str, str] | None:
+    following = bool(re.search(r"proximo|next|que vem", f))
+    if re.search(r"\b(?:mes|month)\b", f):
+        if following:
+            start = _next_month(today)
+            return start, _next_month(start), "no mês que vem", "next month"
+        return today, _next_month(today), "neste mês", "this month"
+    if re.search(r"\b(?:ano|year)\b", f):
+        first = today.replace(year=today.year + 1, month=1, day=1)
+        if following:
+            return first, first.replace(year=first.year + 1), "no ano que vem", "next year"
+        return today, first, "neste ano", "this year"
+    return None
+
+
 def day_range(text: str | None, now: datetime) -> tuple[datetime, datetime, str, str]:
     """(início, fim, rótulo pt, rótulo en) para frases como 'hoje', 'amanhã', 'esta semana', 'sexta', 'dia 25'."""
     f = fold(text or "hoje").strip()
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    longer = _month_or_year(f, today)
+    if longer:
+        return longer
     if re.search(r"semana|week", f) and not re.search(r"proxima|next|que vem", f):
         return today, today + timedelta(days=7 - today.weekday()), "esta semana", "this week"
     if re.search(r"proxima semana|next week|proximos dias|next days|que vem", f):
@@ -72,7 +97,7 @@ def _line(ctx, s: datetime, ev: dict, now: datetime, multi_day: bool) -> str:
 
 @skill(
     "agenda_query",
-    description="Consulta a agenda (hoje, amanhã, esta semana, uma data)",
+    description="Consulta a agenda (hoje, amanhã, semana, mês, ano, uma data)",
     category="agenda",
     params={"when": "período (opcional)"},
     priority=75,
@@ -94,7 +119,10 @@ def agenda_query(ctx, when=None):
     if not items:
         return Result.success(ctx.t(f"Você não tem compromissos {label}.", f"You have nothing scheduled {label}."))
     multi = (end - start) > timedelta(days=1)
-    lines = [_line(ctx, s, ev, now, multi) for s, ev in items]
+    lines = [_line(ctx, s, ev, now, multi) for s, ev in items[:MAX_LINES]]
+    if len(items) > MAX_LINES:
+        lines.append(ctx.t(f"… e mais {len(items) - MAX_LINES}. Pergunte por um período menor para ver todos.",
+                           f"… and {len(items) - MAX_LINES} more. Ask about a shorter period to see them all."))
     head = ctx.t(f"{len(items)} compromisso(s) {label}:", f"{len(items)} event(s) {label}:")
     spoken = head + " " + "; ".join(f"{ev['title']} {'' if ev['all_day'] else s.strftime('às %H:%M') if ctx.lang == 'pt' else s.strftime('at %H:%M')}"
                                     for s, ev in items[:4])

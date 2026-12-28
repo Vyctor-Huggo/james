@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 
 from . import __version__
 from .bootstrap import build_assistant
@@ -60,7 +61,7 @@ def _split_command(argv: list[str]) -> tuple[list[str], list[str]]:
     return argv[:i], argv[i:]
 
 
-def main(argv: list[str] | None = None) -> int:
+def _arg_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="james", description="James, seu assistente de terminal", allow_abbrev=False,
         usage="james [opções] [comando ...]",
@@ -76,78 +77,77 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--init-config", action="store_true", help="cria o config.toml com um modelo comentado e mostra onde ele fica")
     ap.add_argument("--daemon", action="store_true", help="roda só o agendador (lembretes/timers/agenda) em segundo plano")
     ap.add_argument("--version", action="version", version=f"james {__version__}")
-    opts, command = _split_command(list(sys.argv[1:] if argv is None else argv))
-    args = ap.parse_args(opts)
-    args.command = command
+    return ap
 
-    if args.init_config:
-        path, created = init_config(args.config)
-        print(("Criei " if created else "Já existe: ") + str(path))
-        return 0
-    cfg = Config.load(args.config)
-    if args.lang:
-        cfg.set("language", args.lang)
-    setup_logging("DEBUG" if args.debug else cfg.get("logging.level", "INFO"),
-                  state_dir() / "james.log", console=args.debug)
-    color = sys.stdout.isatty() and not args.no_color
+
+def _make_tts():
+    from .voice.tts import EspeakTTS
+
+    tts = EspeakTTS()
+    if tts.available:
+        return tts
+    print("(espeak-ng não encontrado: seguindo sem voz)", file=sys.stderr)
+    return None
+
+
+def _run_daemon(assistant, alert) -> int:
+    assistant.start_background(alert)
+    print("James em segundo plano (lembretes, timers e agenda). Ctrl+C encerra.")
     try:
-        assistant = build_assistant(cfg)
-    except NotImplementedError as e:
-        print(f"✗ {e}", file=sys.stderr)
-        return 2
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        return 0
 
-    def alert(text: str) -> None:
-        print(f"\n{_c('33', text, color)}")
-        if tts:
-            tts.speak(text.lstrip("⏰📅 "), assistant.ctx.lang)
 
-    tts = None
-    if args.speak or cfg.get("speech.speak"):
-        from .voice.tts import EspeakTTS
-
-        tts = EspeakTTS()
-        if not tts.available:
-            print("(espeak-ng não encontrado: seguindo sem voz)", file=sys.stderr)
-            tts = None
-
-    if args.daemon:
-        import time
-        assistant.start_background(alert)
-        print("James em segundo plano (lembretes, timers e agenda). Ctrl+C encerra.")
+def _run_once(assistant, text: str, color: bool, tts) -> int:
+    results = assistant.handle(text)
+    _print(results, color, tts, assistant.ctx.lang)
+    while assistant.awaiting_reply and sys.stdin.isatty():  # confirmações também no comando único
         try:
-            while True:
-                time.sleep(3600)
-        except KeyboardInterrupt:
-            return 0
-
-    if args.command:
-        text = " ".join(args.command)
-        if args.dry_run:
-            _show_plan(assistant, text)
-            return 0
-        results = assistant.handle(text)
+            answer = input(_c("36", "> ", color)).strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            answer = ""
+        if not answer:  # sair sempre é possível, inclusive do modo de ensino
+            assistant.cancel_pending()
+            print("Cancelado.")
+            break
+        results = assistant.handle(answer)
         _print(results, color, tts, assistant.ctx.lang)
-        while assistant.awaiting_reply and sys.stdin.isatty():  # confirmações também no comando único
-            try:
-                answer = input(_c("36", "> ", color)).strip()
-            except (EOFError, KeyboardInterrupt):
-                print()
-                answer = ""
-            if not answer:  # sair sempre é possível, inclusive do modo de ensino
-                assistant.cancel_pending()
-                print("Cancelado.")
-                break
-            results = assistant.handle(answer)
-            _print(results, color, tts, assistant.ctx.lang)
-        return 0 if all(r.ok for r in results) else 1
+    return 0 if all(r.ok for r in results) else 1
 
+
+def _load_history(lines: int):
+    """Arquivo do histórico da seta para cima, ou None se desligado (e então apagado)."""
     hist = state_dir() / "history"
-    if readline:
-        hist.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            readline.read_history_file(hist)
-        except OSError:
-            pass
+    if lines <= 0:
+        hist.unlink(missing_ok=True)
+        return None
+    if not readline:
+        return None
+    hist.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        readline.read_history_file(hist)
+    except OSError:
+        pass
+    return hist
+
+
+def _save_history(hist, lines: int) -> None:
+    if hist is None:
+        return
+    try:
+        readline.set_history_length(lines)
+        readline.write_history_file(hist)
+        hist.chmod(0o600)
+    except OSError:
+        pass
+
+
+def _repl(assistant, alert, color: bool, tts) -> int:
+    lines = int(assistant.ctx.config.get("privacy.input_history_lines", 1000))
+    hist = _load_history(lines)
     assistant.start_background(alert)
     print(f"James {__version__} — diga 'ajuda'. /plan <frase> mostra o plano, /quit sai.")
     while True:
@@ -164,14 +164,44 @@ def main(argv: list[str] | None = None) -> int:
             _show_plan(assistant, line[6:])
             continue
         _print(assistant.handle(line), color, tts, assistant.ctx.lang)
-    if readline:
-        try:
-            readline.set_history_length(1000)
-            readline.write_history_file(hist)
-            hist.chmod(0o600)
-        except OSError:
-            pass
+    _save_history(hist, lines)
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    opts, command = _split_command(list(sys.argv[1:] if argv is None else argv))
+    args = _arg_parser().parse_args(opts)
+
+    if args.init_config:
+        path, created = init_config(args.config)
+        print(("Criei " if created else "Já existe: ") + str(path))
+        return 0
+    cfg = Config.load(args.config)
+    if args.lang:
+        cfg.set("language", args.lang)
+    setup_logging("DEBUG" if args.debug else cfg.get("logging.level", "INFO"),
+                  state_dir() / "james.log", console=args.debug)
+    color = sys.stdout.isatty() and not args.no_color
+    try:
+        assistant = build_assistant(cfg)
+    except NotImplementedError as e:
+        print(f"✗ {e}", file=sys.stderr)
+        return 2
+    tts = _make_tts() if args.speak or cfg.get("speech.speak") else None
+
+    def alert(text: str) -> None:
+        print(f"\n{_c('33', text, color)}")
+        if tts:
+            tts.speak(text.lstrip("⏰📅 "), assistant.ctx.lang)
+
+    if args.daemon:
+        return _run_daemon(assistant, alert)
+    if not command:
+        return _repl(assistant, alert, color, tts)
+    if args.dry_run:
+        _show_plan(assistant, " ".join(command))
+        return 0
+    return _run_once(assistant, " ".join(command), color, tts)
 
 
 if __name__ == "__main__":

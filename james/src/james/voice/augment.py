@@ -10,10 +10,6 @@ def rms(x: np.ndarray) -> float:
     return float(np.sqrt(np.mean(np.square(x)) + 1e-12))
 
 
-def gain_db(x: np.ndarray, db: float) -> np.ndarray:
-    return x * (10.0 ** (db / 20.0))
-
-
 def change_speed(x: np.ndarray, factor: float) -> np.ndarray:
     """factor>1 acelera (e sobe o tom), como fita; usa o reamostrador próprio."""
     return resample(x, int(round(SAMPLE_RATE * factor)), SAMPLE_RATE, lobes=5)  # filtro mais curto: aumento de dados não precisa de alta fidelidade

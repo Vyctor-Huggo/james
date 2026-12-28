@@ -51,7 +51,3 @@ def setup_logging(level: str = "INFO", log_file: Path | None = None, console: bo
         root.addHandler(handler)
     if not root.handlers:
         root.addHandler(logging.NullHandler())
-
-
-def log_event(log: logging.Logger, event: str, level: int = logging.INFO, **data) -> None:
-    log.log(level, event, extra={"data": data})

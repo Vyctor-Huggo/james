@@ -9,6 +9,7 @@ from typing import Callable
 from ..agenda.ics import occurrences
 
 log = logging.getLogger("james.scheduler")
+EVENT_EVERY = 30
 
 
 class Scheduler:
@@ -19,7 +20,7 @@ class Scheduler:
         self.running = False
 
     # ---- uma passada (testável sem thread) ----
-    def tick(self, now: datetime | None = None) -> list[dict]:
+    def tick(self, now: datetime | None = None, events: bool = True) -> list[dict]:
         now = now or self.clock()
         ctx, fired = self.ctx, []
         for r in ctx.memory.due_reminders(now):
@@ -36,7 +37,7 @@ class Scheduler:
             self._emit("reminder.due", msg, r["kind"], r["text"])
             fired.append({"id": r["id"], "message": msg})
         minutes = int(ctx.config.get("calendar.notify_minutes", 10) or 0)
-        if minutes > 0:
+        if events and minutes > 0:
             for ev in ctx.memory.all_events():
                 if ev["all_day"]:
                     continue
@@ -66,9 +67,11 @@ class Scheduler:
         self.ctx.state["scheduler_running"] = True
 
         def loop() -> None:
+            passes = 0
             while not self._stop.wait(self.interval):
-                try:
-                    self.tick()
+                passes += 1
+                try:  # lembretes a cada passada; a agenda (mais cara) a cada 30
+                    self.tick(events=passes % EVENT_EVERY == 0)
                 except Exception:
                     log.exception("scheduler.tick falhou")
 

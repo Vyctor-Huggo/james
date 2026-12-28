@@ -106,15 +106,18 @@ def _try_time(f: str, pos: int):
     explicit = bool(m["mk"] or m["sep"] == ":" or (m["sep"] == "h") or m["hs"] or m["part"])
     if not explicit:
         return None  # número solto não é horário ("dia 25" já foi consumido antes)
-    h, mi = int(m["h"]), int(m["m"] or 0)
-    part = m["part"] or ""
-    if part in ("pm", "da tarde", "da noite") or part.startswith("in the a") or part.startswith("in the e"):
-        h = h + 12 if h < 12 else h
-    elif part in ("am", "da manha", "da madrugada") or part.startswith("in the m"):
-        h = 0 if h == 12 else h
+    h, mi = _to_24h(int(m["h"]), m["part"] or ""), int(m["m"] or 0)
     if h > 23 or mi > 59:
         return None
     return h, mi, m.end()
+
+
+def _to_24h(h: int, part: str) -> int:
+    if part in ("pm", "da tarde", "da noite") or part.startswith(("in the a", "in the e")):
+        return h + 12 if h < 12 else h
+    if (part in ("am", "da manha", "da madrugada") or part.startswith("in the m")) and h == 12:
+        return 0
+    return h
 
 
 def _date_from(m: re.Match, now: datetime) -> datetime | None:
@@ -156,46 +159,51 @@ def _add_month(d: datetime) -> datetime:
         return d.replace(year=y, month=mth, day=28)
 
 
-def parse_moment(f: str, now: datetime, pos: int = 0) -> tuple[datetime, int, dict] | None:
-    """Dia e/ou hora no início de f[pos:], em qualquer ordem. Devolve (momento, fim, info)."""
-    m0 = re.match(r"\s*(?:em|no|na|on|para|for|at)?\s*", f[pos:])
-    p = pos + (m0.end() if m0 else 0)
-    day_m, hm, end = None, None, p
+def _scan_moment(f: str, pos: int):
+    """Consome dia e hora, em qualquer ordem. Devolve (match do dia, (hora, minuto), fim)."""
+    day_m, hm, end = None, None, pos
     for _ in range(3):
-        if day_m is None:
-            m = _DAY.match(f, end)
-            if m:
-                day_m, end = m, m.end()
-                continue
-        if hm is None:
-            t = _try_time(f, end)
-            if t:
-                hm, end = (t[0], t[1]), t[2]
-                continue
-        g = _GLUE.match(f, end)
-        if g and g.end() > end:  # só consome a cola se vier um componente depois
+        if day_m is None and (m := _DAY.match(f, end)):
+            day_m, end = m, m.end()
+            continue
+        if hm is None and (t := _try_time(f, end)):
+            hm, end = (t[0], t[1]), t[2]
+            continue
+        g = _GLUE.match(f, end)  # só consome a cola se vier um componente depois
+        if g and g.end() > end:
             q = g.end()
             if (day_m is None and _DAY.match(f, q)) or (hm is None and _try_time(f, q)):
                 end = q
                 continue
         break
+    return day_m, hm, end
+
+
+def _roll_forward(moment: datetime, now: datetime, day_m) -> datetime:
+    """Um horário que já passou vai para a próxima vez em que faz sentido."""
+    if moment > now or (day_m and day_m["d2"] and day_m["y2"]):
+        return moment
+    if day_m is None:
+        return moment + timedelta(days=1)  # "às 8" já passou hoje: amanhã
+    if day_m["wd"]:
+        return moment + timedelta(days=7)
+    if not any(day_m[g] for g in ("rel", "d1", "d2", "m3")):
+        return moment + timedelta(days=1)
+    return moment
+
+
+def parse_moment(f: str, now: datetime, pos: int = 0) -> tuple[datetime, int, dict] | None:
+    """Dia e/ou hora no início de f[pos:], em qualquer ordem. Devolve (momento, fim, info)."""
+    m0 = re.match(r"\s*(?:em|no|na|on|para|for|at)?\s*", f[pos:])
+    day_m, hm, end = _scan_moment(f, pos + (m0.end() if m0 else 0))
     if day_m is None and hm is None:
         return None
     base = _date_from(day_m, now) if day_m else now.replace(hour=0, minute=0, second=0, microsecond=0)
     if base is None:
         return None
-    has_time = hm is not None
     h, mi = hm if hm else (9, 0)  # só o dia: padrão 09:00
-    moment = base.replace(hour=h, minute=mi)
-    explicit_today = bool(day_m and day_m["rel"] in ("hoje", "today"))
-    if moment <= now and not (day_m and day_m["d2"] and day_m["y2"]):
-        if day_m is None:
-            moment += timedelta(days=1)  # "às 8" já passou hoje: amanhã
-        elif day_m["wd"]:
-            moment += timedelta(days=7)
-        elif not explicit_today and not day_m["rel"] and not day_m["d1"] and not day_m["d2"] and not day_m["m3"]:
-            moment += timedelta(days=1)
-    return moment, end, {"has_time": has_time, "has_day": day_m is not None}
+    moment = _roll_forward(base.replace(hour=h, minute=mi), now, day_m)
+    return moment, end, {"has_time": hm is not None, "has_day": day_m is not None}
 
 
 _TRIM = re.compile(r"^(?:de|do|da|para|pra|pro|que|to|that|for|:|,|-)\s+", re.I)

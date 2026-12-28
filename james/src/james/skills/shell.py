@@ -5,7 +5,6 @@ import re
 import shlex
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 from .base import Result, confirm, printable, skill
@@ -19,14 +18,13 @@ _MAX_TIMEOUT = 120
 _DEFAULT_TRUSTED_DIRS = ("/bin", "/usr/bin", "/sbin", "/usr/sbin")
 # Nível crítico: privilégio, permissões, contas e destruição de dados. É uma heurística sobre os
 # nomes presentes na linha (pega `env sudo` e `sh -c "sudo ..."`), não uma sandbox.
-_PRIVILEGED = {"sudo", "su", "doas", "pkexec", "run0", "runas", "gsudo", "chmod", "chown", "passwd", "useradd",
+_PRIVILEGED = {"sudo", "su", "doas", "pkexec", "run0", "chmod", "chown", "passwd", "useradd",
                "usermod", "userdel", "visudo", "mkfs", "dd", "shred", "chgrp", "truncate", "wipefs", "fdisk", "parted",
                "reboot", "shutdown", "poweroff", "halt"}
 # Variáveis repassadas aos programas; o resto (tokens, chaves de API) é filtrado.
 _ENV_PASS = {"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TZ", "TMPDIR", "DISPLAY",
              "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "SSH_AUTH_SOCK", "HTTP_PROXY",
-             "HTTPS_PROXY", "NO_PROXY", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE",
-             "APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "PROGRAMDATA", "SYSTEMDRIVE"}
+             "HTTPS_PROXY", "NO_PROXY"}
 
 
 def _is_privileged(argv: list[str]) -> bool:
@@ -34,7 +32,7 @@ def _is_privileged(argv: list[str]) -> bool:
     words += [w[2:] for w in words if w.startswith("-S")]  # env -S'sudo ls'
     if "-delete" in words and any(w.rsplit("/", 1)[-1] == "find" for w in words):
         return True
-    names = {w.replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe") for w in words}
+    names = {w.replace("\\", "/").rsplit("/", 1)[-1].lower() for w in words}
     if names & _PRIVILEGED or any(n.startswith("mkfs.") for n in names):
         return True
     return "rm" in names and any(w == "--recursive" or (w.startswith("-") and not w.startswith("--")
@@ -56,36 +54,32 @@ def _cwd(ctx) -> Path | None:
 
 
 def _trusted_dirs(ctx) -> set[str]:
-    if sys.platform == "win32":
-        dirs: tuple[str, ...] = (os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32"),)
-    else:
-        configured = ctx.config.get("shell.trusted_dirs")
-        dirs = tuple(str(d) for d in configured) if isinstance(configured, list) and configured else _DEFAULT_TRUSTED_DIRS
-    return {os.path.normcase(os.path.abspath(d)) for d in dirs}
+    configured = ctx.config.get("shell.trusted_dirs")
+    dirs = tuple(str(d) for d in configured) if isinstance(configured, list) and configured else _DEFAULT_TRUSTED_DIRS
+    return {os.path.abspath(d) for d in dirs}
 
 
 def _resolve_trusted_executable(ctx, name: str) -> str | None:
     """Caminho absoluto de `name` se (e só se) ele for um executável de sistema confiável."""
-    if not name or os.sep in name or (os.altsep and os.altsep in name):
+    if not name or os.sep in name:
         return None  # nome com caminho (/tmp/x/ls, ./ls) nunca é "seguro"
     found = shutil.which(name)
     if not found:
         return None
-    if os.path.normcase(os.path.dirname(os.path.abspath(found))) not in _trusted_dirs(ctx):
+    if os.path.dirname(os.path.abspath(found)) not in _trusted_dirs(ctx):
         return None  # ex.: um 'ls' em ~/.local/bin que aparece antes no PATH
-    if sys.platform != "win32":
-        try:
-            st = os.stat(found)
-        except OSError:
-            return None
-        if st.st_uid != 0 or st.st_mode & 0o022:
-            return None
+    try:
+        st = os.stat(found)
+    except OSError:
+        return None
+    if st.st_uid != 0 or st.st_mode & 0o022:
+        return None
     return found
 
 
 def _expand_home(token: str) -> str:
     """Expande só `~` e `~/...` (determinístico). `$VAR`, `*.txt` e `$(...)` continuam literais, pois não há shell."""
-    return os.path.expanduser(token) if token == "~" or token.startswith(("~/", "~\\")) else token
+    return os.path.expanduser(token) if token == "~" or token.startswith("~/") else token
 
 
 def _parse_command(cmd: str) -> tuple[list[str], Path | None, bool] | None:

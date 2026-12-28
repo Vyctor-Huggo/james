@@ -45,5 +45,5 @@ servidor não enxergaria o modelo e tentaria baixá-lo de novo (vários GB). Por
 - Testado com ambiente simulado (Ollama, Docker, systemctl e sudo falsos) e com o ambiente real **sem** esses serviços (relata a falha corretamente).
   Não foi executado contra um Ollama e um Docker reais; valide com `./james-up --status` e depois `./james-up`.
 - `--voice` só confere os pré-requisitos (modelo da wake word, faster-whisper, numpy); não testa o microfone.
-- Script em bash: Linux/macOS. Não há equivalente para Windows ainda.
+- Script em bash: Linux.
 - O pré-carregamento do modelo roda em segundo plano; o primeiro pedido ainda pode esperar se o carregamento não terminou.

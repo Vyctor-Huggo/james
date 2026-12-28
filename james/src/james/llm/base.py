@@ -8,7 +8,7 @@ import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Callable, Mapping, Protocol
+from typing import Mapping, Protocol
 
 from ..nlu.intent import Intent
 
@@ -99,8 +99,8 @@ def _required(sk) -> set[str]:
     return {p.name for p in signature if p.name != "ctx" and p.default is p.empty and p.name in sk.params}
 
 
-def parse_plan(raw: str, registry: Mapping, state: Mapping | None = None) -> list[Intent] | None:
-    """Valida o plano inteiro antes de permitir que qualquer etapa seja executada."""
+def _load_steps(raw: str) -> list | None:
+    """Extrai a lista de etapas do JSON; qualquer desvio do formato invalida tudo."""
     if not isinstance(raw, str) or len(raw) > 32_000:
         return None
     raw = re.sub(r"^```(?:json)?|```$", "", raw.strip(), flags=re.M).strip()
@@ -114,48 +114,66 @@ def parse_plan(raw: str, registry: Mapping, state: Mapping | None = None) -> lis
     if not isinstance(data, dict) or set(data) != {"steps"}:
         return None
     steps = data["steps"]
-    if not isinstance(steps, list) or not steps or len(steps) > 8:
-        return None
+    return steps if isinstance(steps, list) and 0 < len(steps) <= 8 else None
 
+
+def _check_params(sk, params_in: dict) -> dict[str, str] | None:
+    if set(params_in) - set(sk.params):
+        return None
+    required = _required(sk)
+    params: dict[str, str] = {}
+    for key, value in params_in.items():
+        if type(value) not in (str, int, float):  # todos os parâmetros são textuais
+            return None
+        if isinstance(value, float) and (value != value or abs(value) == float("inf")):
+            return None
+        rendered = str(value)
+        if len(rendered) > 2048:
+            return None
+        if not rendered.strip() and key not in required:
+            continue  # opcional vazio = não informado
+        allowed = sk.choices.get(key)
+        if allowed:
+            rendered = rendered.strip().lower()
+            if rendered not in allowed:
+                return None
+        params[key] = rendered
+    if any(not params.get(key, "").strip() for key in required):
+        return None
+    return params
+
+
+def _parse_step(step, registry: Mapping) -> Intent | None:
+    if not isinstance(step, dict) or set(step) - {"skill", "params"}:
+        return None
+    name, params_in = step.get("skill"), step.get("params", {})
+    if not isinstance(name, str) or not isinstance(params_in, dict):
+        return None
+    sk = registry.get(name)
+    if sk is None or not sk.llm:
+        return None
+    params = _check_params(sk, params_in)
+    return None if params is None else Intent(sk.name, params, source="llm")
+
+
+def _missing_dependency(intent: Intent, earlier: list[Intent], state: Mapping | None) -> bool:
+    depends = _DEPENDS.get(intent.skill)
+    if not depends or intent.params.get(depends[0]) or (state or {}).get("last_created"):
+        return False
+    return not {i.skill for i in earlier} & depends[1]
+
+
+def parse_plan(raw: str, registry: Mapping, state: Mapping | None = None) -> list[Intent] | None:
+    """Valida o plano inteiro antes de permitir que qualquer etapa seja executada."""
+    steps = _load_steps(raw)
+    if steps is None:
+        return None
     intents: list[Intent] = []
     for step in steps:
-        if not isinstance(step, dict) or set(step) - {"skill", "params"}:
-            return None
-        name = step.get("skill")
-        params_in = step.get("params", {})
-        if not isinstance(name, str) or not isinstance(params_in, dict):
-            return None
-        sk = registry.get(name)
-        if sk is None or not sk.llm:
+        intent = _parse_step(step, registry)
+        if intent is None or _missing_dependency(intent, intents, state):
             return None  # um passo inválido invalida o plano inteiro
-        if set(params_in) - set(sk.params):
-            return None
-
-        params: dict[str, str] = {}
-        for key, value in params_in.items():
-            if type(value) not in (str, int, float):  # todos os parâmetros são textuais
-                return None
-            if isinstance(value, float) and (value != value or abs(value) == float("inf")):
-                return None
-            rendered = str(value)
-            if len(rendered) > 2048:
-                return None
-            if not rendered.strip() and key not in _required(sk):
-                continue  # opcional vazio = não informado
-            allowed = sk.choices.get(key)
-            if allowed:
-                rendered = rendered.strip().lower()
-                if rendered not in allowed:
-                    return None
-            params[key] = rendered
-        if any(not params.get(key, "").strip() for key in _required(sk)):
-            return None
-        depends = _DEPENDS.get(sk.name)
-        if depends and not params.get(depends[0]):
-            earlier = {i.skill for i in intents}
-            if not (earlier & depends[1]) and not (state or {}).get("last_created"):
-                return None
-        intents.append(Intent(sk.name, params, source="llm"))
+        intents.append(intent)
     return intents
 
 

@@ -1,5 +1,12 @@
 # Histórico de alterações
 
+## 2026-12-27: fim da Prioridade 1, revisão de código e remoção do Windows
+- **Removido:** `WindowsAdapter`, áudio por `sounddevice`/`winsound`, extra `win` e testes do Windows.
+- Autorização opcional para comandos próprios de nível 2 (`security.confirm_level2`).
+- Retenção de lembretes concluídos, áudios não entendidos e histórico do terminal.
+- Agenda conferida a cada 30 s; recorrências antigas voltam a aparecer; uso de procedimento contado só na execução.
+- Funções grandes divididas e código sem uso removido.
+
 ## 2026-12-27: Prioridade 1 (fundação e segurança)
 - Policy Engine (`security/policy.py`): risco por skill, confirmação de ações do LLM, bloqueios, expiração e auditoria no log.
 - Histórico sem texto do usuário, retenção de 90 dias, `james-setup data export|delete`; rastros de erro sem mensagens.

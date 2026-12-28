@@ -66,13 +66,12 @@ def recall(ctx, topic=None):
     examples=["esqueça o aniversário"],
 )
 def forget(ctx, topic):
-    hits = [t for _, t in ctx.semantic.search(topic, k=10, min_score=0.35)]
+    hits = ctx.semantic.matching(topic)
     if not hits:
         return Result.error(ctx.t("Não achei nada para esquecer.", "I found nothing to forget."))
 
     def do() -> Result:
-        for t in hits:
-            ctx.memory.delete_fact_text(t)
+        ctx.semantic.delete(hits)
         return Result.success(ctx.t(f"Esqueci {len(hits)} item(ns).", f"Forgot {len(hits)} item(s)."))
 
     if len(hits) == 1:

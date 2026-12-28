@@ -59,7 +59,6 @@ usa `sudo` com a sua confirmação. Contrato e limites em `docs/INICIALIZADOR.md
 | Respostas sem pesquisa automática | `quem foi Santos Dumont` (conhecimento do modelo local) · `pesquise ...` (consulta a web somente quando solicitada) |
 | Tocar de verdade no Spotify | `quero ouvir Linkin Park` (`james-setup spotify`) |
 | Memória semântica | `qual é o meu café favorito` · `escreva um e-mail pedindo férias` |
-| Windows | `WindowsAdapter` (não testado em Windows real) |
 
 ## Arquitetura
 
@@ -73,7 +72,7 @@ Context: config · memória (SQLite) · barramento de eventos · estado de curto
 
 - `nlu/`: normalização sem acento (preserva índices), divisão em passos (só antes de verbos conhecidos), parser.
 - `skills/`: cada skill é uma função com `@skill(...)` declarando padrões, parâmetros e exemplos.
-- `system/`: `SystemAdapter` abstrato + `LinuxAdapter`. **Para portar para Windows, implemente só essa classe.**
+- `system/`: `SystemAdapter` abstrato + `LinuxAdapter`. O James suporta apenas Linux.
 - `memory/`: fatos, procedimentos ensinados e histórico em SQLite (`~/.local/share/james/memory.db`).
 - `llm/`: planejador opcional. O Ollama local responde sem pesquisa automática; a web só é consultada quando o usuário pede explicitamente. O LLM só pode escolher entre skills registradas (JSON validado);
   ações perigosas continuam pedindo confirmação.
@@ -115,17 +114,14 @@ model = "llama3.1"
 
 ## Roadmap
 
-- [x] CLI, parser PT/EN, multi-etapas, contexto ("ele", "dentro"), procedimentos, memória, logs, plugins de skills
-- [x] Voz V0–V6: gravação guiada, áudio/VAD do zero, wake word própria (NumPy), STT (faster-whisper), TTS (Piper), loop `james-voice run`
-- [ ] Validar a voz no seu microfone real e ajustar (feedback das gravações)
-- [ ] Rotinas agendadas e timers/lembretes (notificações já existem no adapter)
-- [ ] Calendário (ICS/CalDAV)
-- [ ] Localização em tempo real (GeoClue via D-Bus)
-- [ ] "Ver a tela": hoje lê a seleção; depois OCR de captura de tela e/ou AT-SPI (acessibilidade)
-- [ ] Spotify com autoplay (Web API/OAuth) e controle fino de player
-- [ ] Memória semântica (embeddings locais) em vez de busca por palavras
-- [ ] `WindowsAdapter`
+- [x] CLI, parser PT/EN, multi-etapas, contexto, procedimentos, memória, logs, plugins de skills
+- [x] Voz: wake word própria, STT (faster-whisper), TTS (Piper), loop `james-voice run`, interrupção por "Hey James"
+- [x] Timers, alarmes, lembretes e agenda ICS
+- [x] Ver a tela (seleção e OCR), Spotify pela Web API, memória semântica
+- [x] Modo de conversa com o modelo local e gravação de pesquisas em arquivo
+- [x] Segurança: política por nível de risco, confirmações e retenção de dados
 
+O que falta está em `docs/JAMES_PENDENCIAS.md`.
 
 ## Execução de comandos e segurança
 

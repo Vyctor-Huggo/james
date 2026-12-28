@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from ..nlu.text import fold
 from .base import Result, skill
-from .web import SITES, open_site, resolve_site
+from .web import open_site, resolve_site
 
 _THING = r"(?:\s+(?:a\s+)?(?:musica|music|song|track|midia|media))?"
 

@@ -8,11 +8,7 @@ def get_adapter() -> SystemAdapter:
         from .linux import LinuxAdapter
 
         return LinuxAdapter()
-    if sys.platform == "win32":
-        from .windows import WindowsAdapter
-
-        return WindowsAdapter()
-    raise NotImplementedError("James suporta Linux e Windows. Para outro sistema, implemente james.system.base.SystemAdapter.")
+    raise NotImplementedError("James suporta Linux. Para outro sistema, implemente james.system.base.SystemAdapter.")
 
 
 __all__ = ["get_adapter", "SystemAdapter", "AppEntry", "AdapterError"]

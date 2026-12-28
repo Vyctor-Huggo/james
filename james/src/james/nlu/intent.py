@@ -12,3 +12,4 @@ class Intent:
     params: dict[str, Any] = field(default_factory=dict)
     raw: str = ""
     source: str = "rules"  # rules | procedure | llm
+    procedure: str = ""  # gatilho do procedimento que gerou o passo

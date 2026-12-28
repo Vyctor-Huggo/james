@@ -94,13 +94,13 @@ class Parser:
         if use_procedures and self.procedures and depth < MAX_DEPTH:
             steps = self.procedures(folded.strip())
             if steps is not None:
-                return self._expand(steps, depth)
+                return self._expand(steps, depth, folded.strip())
         hit = self._match(text, folded, atomic=True)
         if hit is None and rules:
             hit = self._match(text, folded, atomic=False)
         return [hit] if hit else None
 
-    def _expand(self, steps: list[str], depth: int) -> list[Intent]:
+    def _expand(self, steps: list[str], depth: int, trigger: str) -> list[Intent]:
         out: list[Intent] = []
         for step in steps:
             sub = self.parse(step, True, depth + 1)
@@ -108,7 +108,7 @@ class Parser:
                 out.append(Intent("_unparsed", {"text": step}, raw=step, source="procedure"))
                 continue
             for intent in sub:
-                intent.source = "procedure"
+                intent.source, intent.procedure = "procedure", trigger
             out += sub
         return out
 

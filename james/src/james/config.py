@@ -13,8 +13,8 @@ DEFAULTS: dict[str, Any] = {
     "paths": {"workspace": ""},  # onde criar arquivos/pastas; vazio = pasta Documentos
     "aliases": {},  # {"vscode": "visual studio code"}
     "shell": {"safe": ["ls", "pwd", "date", "uptime", "whoami"], "timeout": 30, "cwd": "", "env_pass": []},
-    "security": {"llm_confirm_from": 1, "confirm_ttl": 120, "grant_ttl": 0, "blocked_skills": []},
-    "privacy": {"history_days": 90},
+    "security": {"llm_confirm_from": 1, "confirm_ttl": 120, "grant_ttl": 0, "blocked_skills": [], "confirm_level2": "never"},
+    "privacy": {"history_days": 90, "reminders_days": 30, "voice_commands_days": 30, "input_history_lines": 1000},
     "llm": {
         "enabled": False,
         "backend": "ollama",  # único backend disponível: Ollama local
@@ -83,7 +83,7 @@ class Config:
 
 
 TEMPLATE = """# Configuração do James. Tudo é opcional: apague o '#' da linha para ativar.
-# Onde este arquivo mora: Linux ~/.config/james/config.toml | Windows %APPDATA%\\james\\config.toml
+# Onde este arquivo mora: Linux ~/.config/james/config.toml
 
 # language = "auto"            # auto | pt | en
 
@@ -106,8 +106,12 @@ TEMPLATE = """# Configuração do James. Tudo é opcional: apague o '#' da linha
 # confirm_ttl = 120            # segundos até uma confirmação pendente expirar
 # grant_ttl = 0                # segundos em que uma autorização de risco <= 2 vale de novo (0 = nunca)
 # blocked_skills = []          # ex.: ["run_shell"]
+# confirm_level2 = "never"     # seus comandos que criam/alteram algo: never | once (1x por sessão) | always
 # [privacy]
 # history_days = 90            # retenção do histórico de execuções (0 = sem limite)
+# reminders_days = 30          # lembretes concluídos (0 = sem limite)
+# voice_commands_days = 30     # áudios de comandos não entendidos (0 = sem limite)
+# input_history_lines = 1000   # frases guardadas para a seta para cima (0 = não guardar)
 
 # ---------------------------------------------------------------- voz
 # [voice]

@@ -4,9 +4,7 @@ from __future__ import annotations
 import io
 import shutil
 import subprocess
-import sys
 import threading
-import time
 import wave
 
 import numpy as np
@@ -27,7 +25,6 @@ def wav_bytes(pcm16: bytes, sample_rate: int) -> bytes:
 class Player:
     def __init__(self) -> None:
         self._proc: subprocess.Popen | None = None
-        self._win_until = 0.0  # Windows: quando termina o som assíncrono
 
     @staticmethod
     def _command(sr: int) -> list[str] | None:
@@ -41,26 +38,14 @@ class Player:
 
     @property
     def available(self) -> bool:
-        return sys.platform == "win32" or self._command(22050) is not None
+        return self._command(22050) is not None
 
     @property
     def playing(self) -> bool:
-        if sys.platform == "win32":
-            return time.time() < self._win_until
         return self._proc is not None and self._proc.poll() is None
 
     def play(self, pcm16: bytes, sample_rate: int, block: bool = False) -> bool:
         self.stop()
-        if sys.platform == "win32":  # winsound toca WAV da memória, sem programa externo
-            import winsound
-
-            if not pcm16:
-                return False
-            self._win_until = time.time() + len(pcm16) / 2 / sample_rate
-            winsound.PlaySound(wav_bytes(pcm16, sample_rate), winsound.SND_MEMORY | winsound.SND_ASYNC)
-            if block:
-                self.wait()
-            return True
         cmd = self._command(sample_rate)
         if not cmd or not pcm16:
             return False
@@ -80,17 +65,10 @@ class Player:
         return True
 
     def wait(self) -> None:
-        if sys.platform == "win32":
-            time.sleep(max(0.0, self._win_until - time.time()))
-        elif self._proc:
+        if self._proc:
             self._proc.wait()
 
     def stop(self) -> None:
-        if sys.platform == "win32":
-            import winsound
-
-            winsound.PlaySound(None, winsound.SND_PURGE)
-            self._win_until = 0.0
         if self._proc and self._proc.poll() is None:
             self._proc.terminate()
         self._proc = None

@@ -13,7 +13,6 @@ dependencies = []
 voice = ["numpy"]                      # captura, VAD, wake word (treino e uso, só CPU)
 stt = ["numpy", "faster-whisper"]      # reconhecimento de fala (CPU, int8)
 tts = ["piper-tts"]                    # voz neural (CPU); baixe as vozes com: james-voice setup-tts
-win = ["numpy", "sounddevice", "tzdata", "faster-whisper", "piper-tts"]   # Windows: tudo de voz de uma vez
 dev = ["pytest", "numpy"]
 
 [project.scripts]

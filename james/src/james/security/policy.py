@@ -67,6 +67,7 @@ class PolicyEngine:
     def __init__(self, config, clock=time.monotonic):
         self.config, self.clock = config, clock
         self._grants: dict[str, float] = {}
+        self._trusted: set[str] = set()  # autorizadas nesta sessão (confirm_level2 = "once")
 
     def evaluate(self, skill, intent: Intent) -> str:
         """'allow', 'confirm' ou 'block'."""
@@ -83,9 +84,23 @@ class PolicyEngine:
             # a configuração pode relaxar os níveis 1 e 2, nunca o 3 ou o 4; consulta (0) não confirma
             if level >= max(1, min(threshold, 3)) and not self._granted(skill.name):
                 decision = "confirm"
+        elif intent.source != "llm" and level == 2 and self._asks_user(skill.name):
+            decision = "confirm"
         if decision != "allow" or intent.source == "llm":
             self.audit(decision, skill.name, level, intent.source)
         return decision
+
+    def _asks_user(self, name: str) -> bool:
+        """Seus próprios comandos de nível 2: por padrão há confiança; dá para exigir autorização."""
+        mode = self.config.get("security.confirm_level2", "never")
+        return mode == "always" or (mode == "once" and name not in self._trusted)
+
+    def approve(self, skill, source: str) -> None:
+        self.audit("approved", skill.name, risk_of(skill), source)
+        if source == "llm":
+            self.grant(skill)
+        else:
+            self._trusted.add(skill.name)
 
     def grant(self, skill) -> None:
         """Autorização temporária (desligada por padrão); nunca vale para nível 3 ou 4."""

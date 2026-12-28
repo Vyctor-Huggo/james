@@ -9,6 +9,7 @@ from .core.context import Context
 from .core.scheduler import Scheduler
 from .events import EventBus
 from .llm.base import Planner, build_llm
+from .memory.retention import delete_voice_commands
 from .memory.semantic import SemanticMemory, build_embedder
 from .memory.store import MemoryStore
 from .nlu.parser import Parser
@@ -18,6 +19,21 @@ from .skills.base import REGISTRY
 from .system import get_adapter
 
 
+def _days(cfg: Config, key: str, default: int) -> int:
+    try:
+        return int(cfg.get(key, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def _apply_retention(cfg: Config, memory: MemoryStore) -> None:
+    memory.purge_history(_days(cfg, "privacy.history_days", 90))
+    memory.purge_done_reminders(_days(cfg, "privacy.reminders_days", 30))
+    voice_days = _days(cfg, "privacy.voice_commands_days", 30)
+    if voice_days > 0:
+        delete_voice_commands(data_dir() / "voice", voice_days)
+
+
 def build_assistant(config: Config | None = None, db_path=None, adapter=None, user_skills: bool = True,
                     llm=None, spotify=None) -> Assistant:
     cfg = config or Config.load()
@@ -25,10 +41,7 @@ def build_assistant(config: Config | None = None, db_path=None, adapter=None, us
     if user_skills:
         load_user_skills(config_dir() / "skills")
     memory = MemoryStore(db_path or data_dir() / "memory.db")
-    try:
-        memory.purge_history(int(cfg.get("privacy.history_days", 90)))
-    except (TypeError, ValueError):
-        memory.purge_history(90)
+    _apply_retention(cfg, memory)
     llm = llm if llm is not None else build_llm(cfg)
     if spotify is None:
         from .spotify import SpotifyClient

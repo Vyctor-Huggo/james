@@ -1,7 +1,4 @@
 """Interface que isola tudo que depende do sistema operacional.
-
-Para portar o James para Windows, basta criar WindowsAdapter implementando
-esta classe: nenhuma skill precisa mudar.
 """
 from __future__ import annotations
 

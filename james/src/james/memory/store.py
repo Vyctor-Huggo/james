@@ -78,20 +78,10 @@ class MemoryStore:
             return rows
         return [r for r in rows if any(t in fold(r) for t in tokens)]
 
-    def forget_facts(self, query: str) -> int:
-        victims = set(self.search_facts(query))
-        for text in victims:
-            self.delete_fact_text(text)
-        return len(victims)
-
     def delete_fact_text(self, text: str) -> None:
         for (fid,) in self._all("SELECT id FROM facts WHERE text = ?", (text,)):
             self._run("DELETE FROM fact_vectors WHERE fact_id = ?", (fid,))
         self._run("DELETE FROM facts WHERE text = ?", (text,))
-
-    def get_vector(self, fact_id: int, embedder: str):
-        row = self._all("SELECT vec FROM fact_vectors WHERE fact_id = ? AND embedder = ?", (fact_id, embedder))
-        return json.loads(row[0][0]) if row else None
 
     def all_vectors(self, embedder: str) -> dict[int, object]:
         return {i: json.loads(v) for i, v in self._all("SELECT fact_id, vec FROM fact_vectors WHERE embedder = ?", (embedder,))}
@@ -109,8 +99,10 @@ class MemoryStore:
         row = self._all("SELECT steps FROM procedures WHERE trigger = ?", (trigger_key,))
         if not row:
             return None
-        self._run("UPDATE procedures SET uses = uses + 1 WHERE trigger = ?", (trigger_key,))
         return json.loads(row[0][0])
+
+    def count_procedure_use(self, trigger_key: str) -> None:
+        self._run("UPDATE procedures SET uses = uses + 1 WHERE trigger = ?", (trigger_key,))
 
     def list_procedures(self) -> list[tuple[str, list[str]]]:
         return [(d, json.loads(s)) for d, s in self._all("SELECT display, steps FROM procedures ORDER BY display")]
@@ -128,6 +120,12 @@ class MemoryStore:
             return 0
         cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
         return self._run("DELETE FROM history WHERE ts < ?", (cutoff,)).rowcount
+
+    def purge_done_reminders(self, days: int) -> int:
+        if days <= 0:
+            return 0
+        cutoff = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")  # due é horário local
+        return self._run("DELETE FROM reminders WHERE done = 1 AND due < ?", (cutoff,)).rowcount
 
     # ---- exportar e apagar ----
     TABLES = {"history": ("history",), "facts": ("fact_vectors", "facts"), "procedures": ("procedures",),

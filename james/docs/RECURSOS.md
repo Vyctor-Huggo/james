@@ -8,7 +8,7 @@ james-voice doctor          # confere dependências e dados de voz
 ```
 
 O arquivo `config.toml` **não existe até você rodar `james-setup config`** (por isso você não o achava). No Linux ele fica em
-`~/.config/james/` (pasta oculta: use Ctrl+H no gerenciador de arquivos ou `ls -a ~/.config/james`). No Windows, em `%APPDATA%\james\`.
+`~/.config/james/` (pasta oculta: use Ctrl+H no gerenciador de arquivos ou `ls -a ~/.config/james`).
 Para editar: `james-setup config --edit`.
 
 ## 1. Whisper mais rápido
@@ -126,19 +126,7 @@ no computador; só o token, em arquivo com permissão 600.
 
 Se o servidor de embeddings cair, o James volta sozinho ao `hash`. Fatos antigos são indexados automaticamente.
 
-## 8. Windows
-**Adapter** é a camada que traduz o que o James quer ("abrir app", "ler área de transferência", "tocar mídia") para as ferramentas de
-cada sistema. As skills nunca falam com o Linux ou o Windows diretamente, só com o adapter. Por isso portar foi escrever o
-`WindowsAdapter` (apps pelo Menu Iniciar, `os.startfile`, PowerShell para clipboard/captura/avisos, teclas de mídia e estatísticas via
-`ctypes`), um `Player` com `winsound` e pastas em `%APPDATA%`/`%LOCALAPPDATA%`.
-```powershell
-py -3 -m venv .venv ; .venv\Scripts\activate ; pip install -e ".[win]"
-```
-Instale o tesseract (OCR) à parte e deixe-o no PATH. **Não testei em um Windows real** (só a lógica pura: varredura do Menu Iniciar,
-seleção do adapter, caminhos, WAV); se algo falhar, a mensagem indica a função. Detalhe: o Windows não tem "texto selecionado" como o
-Linux; `copie esse texto` simula Ctrl+C.
-
-## 9. O que sai do seu computador
+## 8. O que sai do seu computador
 | Recurso | Envia para fora? |
 |---|---|
 | Wake word, VAD, Whisper, Piper, OCR, memória `hash`, agenda local, timers | Não |
@@ -148,13 +136,17 @@ Linux; `copie esse texto` simula Ctrl+C.
 | Spotify | Sim: o que você quer ouvir, ao Spotify |
 | Agenda por URL iCal | Sim: baixa o seu calendário do Google |
 
-## 10. Segurança e privacidade
+## 9. Segurança e privacidade
 - **Ações do modelo (LLM)** com risco 1 ou maior pedem confirmação; consultas não. Comandos propostos pelo modelo sempre
   pedem, e os privilegiados ou destrutivos são recusados. Ajustes em `[security]` no `config.toml`.
 - **Seus comandos privilegiados** (`sudo`, `chmod`, `rm -r`...) exigem digitar `confirmo`. A detecção olha nomes na linha:
   é uma proteção contra descuido, não uma sandbox.
 - **Shell:** `shell.cwd` define a pasta; só variáveis básicas são repassadas (acrescente outras em `shell.env_pass`).
   `simule o comando ...` mostra o que seria feito sem executar.
+- **Seus comandos que criam ou alteram algo** rodam direto. Para pedir autorização, use
+  `security.confirm_level2 = "once"` (uma vez por sessão) ou `"always"`.
+- **Retenção:** lembretes concluídos e áudios não entendidos vencem em 30 dias (`privacy.reminders_days`,
+  `privacy.voice_commands_days`); o histórico do terminal guarda 1000 linhas (`privacy.input_history_lines`, 0 = nada).
 - **Histórico:** o banco guarda só data, skill e sucesso, por `privacy.history_days` (90). Frases gravadas por versões
   anteriores continuam lá até vencer: apague com `james-setup data delete history --yes`.
 - **O que ainda guarda frases:** o histórico do terminal (seta para cima, até 1000 linhas) e, no modo voz, o áudio e a

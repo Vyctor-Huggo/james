@@ -180,3 +180,18 @@ def test_day_range_this_week_is_consistent_on_every_weekday(offset):
     start, end, *_ = day_range("esta semana", now)
     assert start == now.replace(hour=0, minute=0) and end.weekday() == 0 and end.hour == 0
     assert timedelta(0) < end - start <= timedelta(days=7) and start <= now < end
+
+
+@pytest.mark.parametrize("phrase,start,end,label", [
+    ("mes", (2026, 12, 28), (2027, 1, 1), "neste mês"),
+    ("mes que vem", (2027, 1, 1), (2027, 2, 1), "no mês que vem"),
+    ("ano", (2026, 12, 28), (2027, 1, 1), "neste ano"),
+    ("ano que vem?", (2027, 1, 1), (2028, 1, 1), "no ano que vem"),
+])
+def test_month_and_year_periods(phrase, start, end, label):
+    from datetime import datetime
+
+    from james.skills.agenda import day_range
+
+    got = day_range(phrase, datetime(2026, 12, 28, 0, 34))
+    assert got[:3] == (datetime(*start), datetime(*end), label)

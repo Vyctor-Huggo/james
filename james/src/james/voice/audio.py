@@ -4,7 +4,6 @@ from __future__ import annotations
 import queue
 import shutil
 import subprocess
-import sys
 import threading
 import time
 import wave
@@ -141,7 +140,7 @@ class ArraySource(AudioSource):
 
 
 class MicStream(AudioSource):
-    """Microfone via parecord (PulseAudio/PipeWire), arecord (ALSA) ou sounddevice, em 16 kHz mono.
+    """Microfone via parecord (PulseAudio/PipeWire) ou arecord (ALSA), em 16 kHz mono.
 
     Sem dependências Python: usa as ferramentas do sistema. Uma thread lê continuamente para uma fila,
     então o processamento lento (STT) não faz o áudio travar; use flush() depois dele.
@@ -157,23 +156,15 @@ class MicStream(AudioSource):
         self._stop = threading.Event()
         self._proc: subprocess.Popen | None = None
         self._thread: threading.Thread | None = None
-        self._sd = None
 
     @staticmethod
     def _pick(pref: str) -> str:
-        if sys.platform != "win32":
-            if pref in ("auto", "parecord") and shutil.which("parecord"):
-                return "parecord"
-            if pref in ("auto", "arecord") and shutil.which("arecord"):
-                return "arecord"
-        if pref in ("auto", "sounddevice"):
-            try:
-                import sounddevice  # noqa: F401
-                return "sounddevice"
-            except ImportError:
-                pass
-        raise AudioError("Não achei como capturar áudio. Windows: pip install sounddevice. "
-                         "Linux: sudo apt install pulseaudio-utils (parecord) ou alsa-utils (arecord).")
+        if pref in ("auto", "parecord") and shutil.which("parecord"):
+            return "parecord"
+        if pref in ("auto", "arecord") and shutil.which("arecord"):
+            return "arecord"
+        raise AudioError("Não achei como capturar áudio: sudo apt install pulseaudio-utils (parecord) "
+                         "ou alsa-utils (arecord).")
 
     def _command(self) -> list[str]:
         sr = str(self.sample_rate)
@@ -201,27 +192,14 @@ class MicStream(AudioSource):
                 break
             self._put(pcm16_to_float(data))
 
-    def _pump_sd(self) -> None:
-        while not self._stop.is_set():
-            data, _ = self._sd.read(self.block)
-            self._put(data[:, 0].astype(np.float32))
-
     def start(self) -> None:
         self._stop.clear()
-        if self.backend == "sounddevice":
-            import sounddevice as sd
-            self._sd = sd.InputStream(samplerate=self.sample_rate, channels=1, dtype="float32",
-                                      blocksize=self.block, device=self.device)
-            self._sd.start()
-            target = self._pump_sd
-        else:
-            self._proc = subprocess.Popen(self._command(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            time.sleep(0.25)
-            if self._proc.poll() is not None:
-                err = (self._proc.stderr.read() or b"").decode(errors="replace").strip()
-                raise AudioError(f"Não consegui abrir o microfone ({self.backend}): {err or 'sem detalhes'}")
-            target = self._pump_proc
-        self._thread = threading.Thread(target=target, daemon=True)
+        self._proc = subprocess.Popen(self._command(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        time.sleep(0.25)
+        if self._proc.poll() is not None:
+            err = (self._proc.stderr.read() or b"").decode(errors="replace").strip()
+            raise AudioError(f"Não consegui abrir o microfone ({self.backend}): {err or 'sem detalhes'}")
+        self._thread = threading.Thread(target=self._pump_proc, daemon=True)
         self._thread.start()
 
     def read(self, timeout: float = 2.0) -> np.ndarray:
@@ -241,10 +219,7 @@ class MicStream(AudioSource):
         self._stop.set()
         if self._proc and self._proc.poll() is None:
             self._proc.terminate()
-        if self._sd is not None:
-            self._sd.stop()
-            self._sd.close()
-        self._proc = self._sd = None
+        self._proc = None
 
 
 def list_input_devices() -> str:

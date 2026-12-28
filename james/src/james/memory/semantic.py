@@ -116,8 +116,10 @@ class SemanticMemory:
         scored = [(cosine(qv, have[i]), t) for i, t in facts if i in have]
         return sorted([x for x in scored if x[0] >= min_score], reverse=True)[:k]
 
-    def forget(self, query: str, min_score: float = 0.35) -> list[str]:
-        hits = [t for _, t in self.search(query, k=10, min_score=min_score)]
-        for t in hits:
+    def matching(self, query: str, min_score: float = 0.35) -> list[str]:
+        """Fatos parecidos o bastante para serem esquecidos."""
+        return [t for _, t in self.search(query, k=10, min_score=min_score)]
+
+    def delete(self, texts: list[str]) -> None:
+        for t in texts:
             self.store.delete_fact_text(t)
-        return hits

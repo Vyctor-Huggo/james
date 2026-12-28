@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 try:
     from zoneinfo import ZoneInfo
@@ -88,33 +88,45 @@ def parse_ics(text: str) -> list[dict]:
     return [e for e in out if not e.pop("cancelled", False)]
 
 
+def _exdates(value: str, params: dict) -> list[str]:
+    return [parse_dt(v, params)[0].isoformat(timespec="seconds") for v in value.split(",") if v]
+
+
+_TEXT_PROPS = {"SUMMARY": "title", "LOCATION": "location", "DESCRIPTION": "notes"}
+
+
+def _apply(d: dict, name: str, params: dict, value: str) -> None:
+    if name in _TEXT_PROPS:
+        d[_TEXT_PROPS[name]] = _unescape(value)
+    elif name in ("UID", "RRULE"):
+        d[name.lower()] = value
+    elif name == "DTSTART":
+        d["start"], d["all_day"] = parse_dt(value, params)
+    elif name == "DTEND":
+        d["dtend"] = parse_dt(value, params)[0]
+    elif name == "DURATION":
+        d["duration"] = _parse_duration(value)
+    elif name == "EXDATE":
+        d["exdates"] += _exdates(value, params)
+    elif name == "RECURRENCE-ID":
+        d["recurrence_id"] = parse_dt(value, params)[0]
+    elif name == "STATUS" and value.upper() == "CANCELLED":
+        d["cancelled"] = True
+
+
+def _end(d: dict, dtend, duration):
+    if dtend:
+        return dtend
+    if duration:
+        return d["start"] + duration
+    return d["start"] + timedelta(days=1) if d["all_day"] else d["start"]
+
+
 def _build(props: list[tuple[str, dict, str]]) -> dict | None:
     d: dict = {"exdates": [], "location": "", "notes": ""}
-    dtend = duration = None
     for name, params, value in props:
         try:
-            if name == "UID":
-                d["uid"] = value
-            elif name == "SUMMARY":
-                d["title"] = _unescape(value)
-            elif name == "DTSTART":
-                d["start"], d["all_day"] = parse_dt(value, params)
-            elif name == "DTEND":
-                dtend = parse_dt(value, params)[0]
-            elif name == "DURATION":
-                duration = _parse_duration(value)
-            elif name == "LOCATION":
-                d["location"] = _unescape(value)
-            elif name == "DESCRIPTION":
-                d["notes"] = _unescape(value)
-            elif name == "RRULE":
-                d["rrule"] = value
-            elif name == "EXDATE":
-                d["exdates"] += [parse_dt(v, params)[0].isoformat(timespec="seconds") for v in value.split(",") if v]
-            elif name == "RECURRENCE-ID":
-                d["recurrence_id"] = parse_dt(value, params)[0]
-            elif name == "STATUS" and value.upper() == "CANCELLED":
-                d["cancelled"] = True
+            _apply(d, name, params, value)
         except ValueError:
             continue
     if "start" not in d:
@@ -122,8 +134,8 @@ def _build(props: list[tuple[str, dict, str]]) -> dict | None:
     d.setdefault("title", "(sem título)")
     d.setdefault("uid", f"{d['title']}-{d['start']:%Y%m%dT%H%M%S}")
     d.setdefault("all_day", False)
-    d["rrule"] = d.get("rrule")
-    d["end"] = dtend or (d["start"] + duration if duration else (d["start"] + timedelta(days=1) if d["all_day"] else d["start"]))
+    d.setdefault("rrule", None)
+    d["end"] = _end(d, d.pop("dtend", None), d.pop("duration", None))
     return d
 
 
@@ -163,6 +175,46 @@ def _month_add(d: datetime, months: int) -> datetime | None:
         return None
 
 
+def _periods_before(freq: str, start: datetime, target: datetime, interval: int) -> int:
+    """Quantos períodos inteiros da regra cabem entre o início e a janela (com folga de um)."""
+    days = (target.date() - start.date()).days
+    months = (target.year - start.year) * 12 + target.month - start.month
+    spans = {"DAILY": days, "WEEKLY": days // 7, "MONTHLY": months, "YEARLY": target.year - start.year}
+    return max(0, spans.get(freq, 0) // max(1, interval) - 1)
+
+
+def _step(freq: str, start: datetime, k: int, interval: int, byday: list[int], bymonthday: list[int]):
+    """Datas do k-ésimo período da regra."""
+    if freq == "DAILY":
+        yield start + timedelta(days=k * interval)
+    elif freq == "WEEKLY":
+        week0 = start - timedelta(days=start.weekday()) + timedelta(weeks=k * interval)
+        for wd in sorted(byday or [start.weekday()]):
+            yield week0 + timedelta(days=wd)
+    elif freq == "MONTHLY":
+        base = _month_add(start.replace(day=1), k * interval)
+        for day in (bymonthday or [start.day]):
+            try:
+                yield base.replace(day=day)
+            except ValueError:
+                pass
+    elif freq == "YEARLY":
+        try:
+            yield start.replace(year=start.year + k * interval)
+        except ValueError:
+            pass
+
+
+def _candidates(rule: dict, start: datetime, periods: range):
+    freq, interval = rule.get("FREQ", ""), int(rule.get("INTERVAL", 1))
+    if freq not in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY"):
+        return
+    byday = [_WD[d[-2:]] for d in rule.get("BYDAY", "").split(",") if d[-2:] in _WD]
+    bymonthday = [int(x) for x in rule.get("BYMONTHDAY", "").split(",") if x]
+    for k in periods:
+        yield from _step(freq, start, k, interval, byday, bymonthday)
+
+
 def occurrences(ev: dict, win_start: datetime, win_end: datetime, limit: int = 4000) -> list[tuple[datetime, datetime]]:
     """Ocorrências do evento que tocam a janela [win_start, win_end)."""
     start, end = ev["start"], ev["end"] or ev["start"]
@@ -177,37 +229,13 @@ def occurrences(ev: dict, win_start: datetime, win_end: datetime, limit: int = 4
     freq, interval = rule.get("FREQ", ""), int(rule.get("INTERVAL", 1))
     count = int(rule["COUNT"]) if "COUNT" in rule else None
     until = parse_dt(rule["UNTIL"], {})[0] if "UNTIL" in rule else None
-    byday = [_WD[d[-2:]] for d in rule.get("BYDAY", "").split(",") if d[-2:] in _WD]
-    bymonthday = [int(x) for x in rule.get("BYMONTHDAY", "").split(",") if x]
     ex = set(ev.get("exdates", []))
 
-    def candidates():
-        k = 0
-        while k < limit:
-            if freq == "DAILY":
-                yield start + timedelta(days=k * interval)
-            elif freq == "WEEKLY":
-                week0 = start - timedelta(days=start.weekday()) + timedelta(weeks=k * interval)
-                for wd in sorted(byday or [start.weekday()]):
-                    yield week0 + timedelta(days=wd)
-            elif freq == "MONTHLY":
-                base = _month_add(start.replace(day=1), k * interval)
-                for day in (bymonthday or [start.day]):
-                    try:
-                        yield base.replace(day=day)
-                    except ValueError:
-                        pass
-            elif freq == "YEARLY":
-                try:
-                    yield start.replace(year=start.year + k * interval)
-                except ValueError:
-                    pass
-            else:
-                return
-            k += 1
+    # sem COUNT dá para pular direto para perto da janela; com COUNT é preciso contar desde o início
+    first = 0 if count is not None else _periods_before(freq, start, win_start - dur, interval)
 
     out, n = [], 0
-    for cand in candidates():
+    for cand in _candidates(rule, start, range(first, first + max(limit, count or 0))):
         if cand < start:
             continue
         if (until and cand > until) or cand >= win_end + dur + timedelta(days=1) and cand > win_end:

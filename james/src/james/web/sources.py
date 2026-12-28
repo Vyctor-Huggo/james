@@ -147,24 +147,34 @@ def searxng(query: str, base_url: str, n: int = 4, lang: str = "pt", http: Http 
     if not base.startswith(("http://", "https://")):
         raise SearchUnavailable("o SearXNG está sem URL válida em answer.searxng_url (ex.: http://127.0.0.1:8080)")
     url = f"{base}/search?q={quote_plus(query)}&format=json&language={'en' if lang == 'en' else 'pt-BR'}"
-    try:
-        body = http(url)[0]
-    except urllib.error.HTTPError as e:
-        if e.code == 403:
-            raise SearchUnavailable("o SearXNG recusou o formato JSON (403): habilite 'json' em search.formats no settings.yml "
-                                    "(veja `james-setup searxng init`)") from e
-        if e.code == 429:
-            raise SearchUnavailable("o SearXNG limitou as consultas (429)") from e
-        raise SearchUnavailable(f"o SearXNG respondeu HTTP {e.code}") from e
-    try:
-        data = json.loads(body)
-    except ValueError as e:
-        raise SearchUnavailable("o SearXNG não devolveu JSON (confira a URL e se 'json' está em search.formats)") from e
+    data = _searxng_json(url, http)
     results = data.get("results") if isinstance(data, dict) else None
     if not isinstance(results, list):
         raise SearchUnavailable("resposta inesperada do SearXNG")
+    out = _searxng_sources(results, n)
+    if not out:
+        _check_engines(data)
+    return out
+
+
+def _searxng_json(url: str, http: Http):
+    try:
+        body = http(url)[0]
+    except urllib.error.HTTPError as e:
+        messages = {403: "o SearXNG recusou o formato JSON (403): habilite 'json' em search.formats no settings.yml "
+                         "(veja `james-setup searxng init`)",
+                    429: "o SearXNG limitou as consultas (429)"}
+        raise SearchUnavailable(messages.get(e.code, f"o SearXNG respondeu HTTP {e.code}")) from e
+    try:
+        return json.loads(body)
+    except ValueError as e:
+        raise SearchUnavailable("o SearXNG não devolveu JSON (confira a URL e se 'json' está em search.formats)") from e
+
+
+def _searxng_sources(results: list, n: int) -> list[Source]:
+    """Conteúdo externo: só texto simples e links http(s); nada daqui vira instrução."""
     out, seen = [], set()
-    for r in results:  # conteúdo externo: só texto simples e links http(s); nada daqui vira instrução
+    for r in results:
         link = r.get("url") if isinstance(r, dict) else None
         if not isinstance(link, str) or not link.startswith(("http://", "https://")):
             continue
@@ -175,11 +185,14 @@ def searxng(query: str, base_url: str, n: int = 4, lang: str = "pt", http: Http 
         out.append(Source(host, _clean(r.get("title")), link, _clean(r.get("content"))))
         if len(out) >= n:
             break
-    if not out:
-        down = [str(e[0] if isinstance(e, (list, tuple)) and e else e) for e in (data.get("unresponsive_engines") or [])]
-        if down:  # sem resultados porque os mecanismos de busca não responderam (bloqueio/captcha), não porque não há nada
-            raise SearchUnavailable("nenhum mecanismo de busca do SearXNG respondeu (" + ", ".join(down[:5]) + ")")
     return out
+
+
+def _check_engines(data: dict) -> None:
+    """Sem resultados porque os mecanismos não responderam (bloqueio/captcha), não porque não há nada."""
+    down = [str(e[0] if isinstance(e, (list, tuple)) and e else e) for e in (data.get("unresponsive_engines") or [])]
+    if down:
+        raise SearchUnavailable("nenhum mecanismo de busca do SearXNG respondeu (" + ", ".join(down[:5]) + ")")
 
 
 def _issue(source: str, e: Exception) -> tuple[str, str]:

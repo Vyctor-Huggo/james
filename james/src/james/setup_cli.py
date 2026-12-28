@@ -5,7 +5,6 @@ import argparse
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
@@ -31,10 +30,10 @@ def cmd_config(args, cfg) -> int:
     print("Edite o arquivo, tire o '#' das linhas que quiser ativar e salve.")
     if args.edit:
         opener = shutil.which("xdg-open") or shutil.which("open")
-        if sys.platform == "win32":
-            os.startfile(str(path))  # type: ignore[attr-defined]
-        elif opener:
-            subprocess.Popen([opener, str(path)])
+        if opener:
+            # os avisos do editor não devem aparecer (nem prender) o seu terminal
+            subprocess.Popen([opener, str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
     return 0
 
 
@@ -126,22 +125,11 @@ def cmd_calendar(args, cfg) -> int:
     return 0
 
 
-def _delete_voice_commands(root: Path) -> int:
-    """Áudios e transcrições dos comandos não entendidos (o treino da wake word fica)."""
-    files = list((root / "cmd").glob("*.wav"))
-    for f in files:
-        f.unlink(missing_ok=True)
-    index = root / "index.jsonl"
-    if index.is_file():
-        kept = [line for line in index.read_text(encoding="utf-8").splitlines(True) if '"kind": "cmd"' not in line]
-        index.write_text("".join(kept), encoding="utf-8")
-    return len(files)
-
-
 def cmd_data(args, cfg) -> int:
     """Exporta ou apaga os dados pessoais guardados pelo James."""
     import json
 
+    from .memory.retention import delete_voice_commands
     from .memory.store import MemoryStore
     from .paths import data_dir, state_dir
 
@@ -168,7 +156,7 @@ def cmd_data(args, cfg) -> int:
         return 1
     n = 0 if args.target == "voice-commands" else store.delete_data(args.target)
     if args.target in ("voice-commands", "all"):
-        n += _delete_voice_commands(data_dir() / "voice")
+        n += delete_voice_commands(data_dir() / "voice")
     if args.target in ("history", "all"):  # o histórico do terminal guarda as frases digitadas
         (state_dir() / "history").unlink(missing_ok=True)
     if args.target == "all":

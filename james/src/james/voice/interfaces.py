@@ -3,7 +3,6 @@ cada implementação (motor pronto ou biblioteca própria) pode ser trocada sem 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Iterator
 
 
 class TextToSpeech(ABC):
@@ -35,12 +34,3 @@ class WakeWordDetector(ABC):
     @abstractmethod
     def process(self, frame_pcm16: bytes) -> bool:
         """Recebe frames de áudio e devolve True quando ouvir 'Hey James'."""
-
-
-class SpeakerVerifier(ABC):
-    @abstractmethod
-    def enroll(self, samples: Iterator[bytes]) -> None: ...
-
-    @abstractmethod
-    def score(self, pcm16: bytes, sample_rate: int = 16000) -> float:
-        """Similaridade 0-1 com a voz cadastrada."""

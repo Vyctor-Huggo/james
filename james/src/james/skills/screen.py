@@ -69,7 +69,6 @@ def screen_copy(ctx):
     examples=["o que tem na minha tela", "o que significa esse erro"],
 )
 def screen_ask(ctx, question):
-    llm = ctx.llm
     return _ask(ctx, question)
 
 

@@ -195,3 +195,54 @@ def test_cancel_pending_leaves_teaching_mode(james):
     james.handle("ensine modo foco")
     james.cancel_pending()
     assert not james.awaiting_reply
+
+
+# ---------------------------------------------------------------- nível 2, retenção, uso de procedimentos, recorrência
+def test_level2_can_require_authorization_once_per_session(james, home):
+    james.ctx.config.set("security.confirm_level2", "once")
+    james.handle("crie um arquivo chamado um")
+    assert james.awaiting_reply and not (home / "ws" / "um.txt").exists()
+    james.handle("sim")
+    assert (home / "ws" / "um.txt").exists()
+    james.handle("crie um arquivo chamado dois")
+    assert not james.awaiting_reply and (home / "ws" / "dois.txt").exists()
+
+
+def test_old_done_reminders_and_voice_commands_expire(james, tmp_path):
+    import os
+    from datetime import datetime, timedelta
+
+    from james.memory.retention import delete_voice_commands
+
+    store = james.ctx.memory
+    old = store.add_reminder(datetime.now() - timedelta(days=40), "velho")
+    store.add_reminder(datetime.now() - timedelta(days=40), "pendente")
+    store.mark_reminder_done(old)
+    assert store.purge_done_reminders(30) == 1 and len(store.pending_reminders()) == 1
+    (tmp_path / "cmd").mkdir()
+    (tmp_path / "cmd" / "a.wav").write_bytes(b"x")
+    (tmp_path / "cmd" / "b.wav").write_bytes(b"x")
+    os.utime(tmp_path / "cmd" / "a.wav", (0, 0))
+    (tmp_path / "index.jsonl").write_text('{"file": "cmd/a.wav"}\n{"file": "cmd/b.wav"}\n')
+    assert delete_voice_commands(tmp_path, 30) == 1
+    assert (tmp_path / "index.jsonl").read_text() == '{"file": "cmd/b.wav"}\n'
+
+
+def test_procedure_use_is_counted_only_when_executed(james):
+    james.handle("quando eu disser modo teste, faça: que horas sao")
+    uses = lambda: james.ctx.memory.export_data()["procedures"][0]["uses"]
+    james.plan("modo teste")
+    assert uses() == 0
+    james.handle("modo teste")
+    assert uses() == 1
+
+
+@pytest.mark.parametrize("rule", ["DAILY", "WEEKLY", "MONTHLY", "YEARLY"])
+def test_very_old_recurring_events_still_occur(rule):
+    from datetime import datetime, timedelta
+
+    from james.agenda.ics import occurrences
+
+    ev = {"start": datetime(1990, 1, 1, 9), "end": datetime(1990, 1, 1, 10), "rrule": f"FREQ={rule}"}
+    day = datetime(2026, 1, 1)
+    assert occurrences(ev, day, day + timedelta(days=7))
